@@ -2,6 +2,25 @@ import 'dart:convert';
 
 import 'database.dart';
 
+const int kAiBudgetDefaultMinutes = 23;
+const List<int> kAiBudgetOptions = [8, 15, 23, 45];
+const int _aiBudgetVersion = 2;
+
+int _normalizeAiBudgetMinutes(int minutes) {
+  for (final option in kAiBudgetOptions) {
+    if (minutes <= option) return option;
+  }
+  return kAiBudgetOptions.last;
+}
+
+int _migrateAiBudgetMinutes(int minutes) {
+  if (minutes <= 5) return 8;
+  if (minutes <= 10) return 15;
+  if (minutes <= 15) return 23;
+  if (minutes <= 30) return 45;
+  return _normalizeAiBudgetMinutes(minutes);
+}
+
 /// Proctoring strictness levels.
 enum Strictness { relaxed, standard, strict }
 
@@ -116,7 +135,7 @@ class AppSettings {
     this.aiMasterEnabled = false,
     this.autoReview = true,
     this.autoMark = false,
-    this.aiBudgetMinutes = 15,
+    this.aiBudgetMinutes = kAiBudgetDefaultMinutes,
     ProctorSettings? proctoring,
   }) : proctoring = proctoring ?? ProctorSettings();
 
@@ -180,10 +199,21 @@ class AppSettings {
         'autoReview': autoReview,
         'autoMark': autoMark,
         'aiBudgetMinutes': aiBudgetMinutes,
+        'aiBudgetVersion': _aiBudgetVersion,
         'proctoring': proctoring.toJson(),
       };
 
-  factory AppSettings.fromJson(Map<String, dynamic> map) => AppSettings(
+  factory AppSettings.fromJson(Map<String, dynamic> map) {
+    final rawBudget = map['aiBudgetMinutes'];
+    final budgetVersion = (map['aiBudgetVersion'] as num?)?.toInt() ?? 1;
+    var budgetMinutes = kAiBudgetDefaultMinutes;
+    if (rawBudget is num) {
+      final value = rawBudget.round();
+      budgetMinutes = budgetVersion < _aiBudgetVersion
+          ? _migrateAiBudgetMinutes(value)
+          : _normalizeAiBudgetMinutes(value);
+    }
+    return AppSettings(
         onboardingComplete: map['onboardingComplete'] == true,
         learnerName: (map['learnerName'] ?? '').toString(),
         grade: (map['grade'] ?? '12').toString(),
@@ -200,13 +230,12 @@ class AppSettings {
         aiMasterEnabled: map['aiMasterEnabled'] == true,
         autoReview: map['autoReview'] is bool ? map['autoReview'] as bool : true,
         autoMark: map['autoMark'] == true,
-        aiBudgetMinutes: map['aiBudgetMinutes'] is num
-            ? (map['aiBudgetMinutes'] as num).round().clamp(5, 60)
-            : 15,
+        aiBudgetMinutes: budgetMinutes,
         proctoring: map['proctoring'] is Map
             ? ProctorSettings.fromJson((map['proctoring'] as Map).cast<String, dynamic>())
             : null,
       );
+  }
 }
 
 /// Reads and writes settings in SQLite. One JSON row keeps it simple.
