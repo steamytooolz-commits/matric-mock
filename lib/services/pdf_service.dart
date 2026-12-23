@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
+import '../ai/thinking.dart';
 import '../core/utils.dart';
 import '../data/caps_data.dart';
 import '../data/models.dart';
@@ -694,6 +695,136 @@ class PdfService {
       ),
     );
     return _save(doc, 'integrity_report');
+  }
+
+  // ------------------------------------------------------------ AI run log
+  Future<File> thinkingReport(GenerationLog log, {Paper? paper}) async {
+    final doc = _newDoc();
+    final report = paper?.moderation;
+    final checks = log.checks.isNotEmpty
+        ? log.checks
+        : (paper != null
+            ? (() {
+                final spec = CapsData.paper(paper.subjectId, paper.paperNumber);
+                return spec == null ? <GenCheck>[] : GenerationLog.paperChecks(paper, spec);
+              })()
+            : <GenCheck>[]);
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(40, 34, 40, 38),
+        header: (context) => pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text('MATRIC MOCK - AI RUN RECORD',
+                style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: _accent)),
+            pw.Text(_t('${log.subjectName} - Paper ${log.paperNumber}'),
+                style: const pw.TextStyle(fontSize: 8, color: _muted)),
+          ],
+        ),
+        footer: _footer,
+        build: (context) => [
+          pw.SizedBox(height: 16),
+          pw.Text('AI RUN RECORD',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 4),
+          _body(log.paperTitle, size: 10),
+          _body('${log.statusLabel} - ${AppUtils.formatDateTime(
+              DateTime.fromMillisecondsSinceEpoch(log.startedAtMs))}', size: 9),
+          pw.SizedBox(height: 8),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(8),
+            color: _soft,
+            child: _body(
+                log.summary.isEmpty ? 'No summary was recorded.' : log.summary,
+                size: 9),
+          ),
+          if (log.partialNote.isNotEmpty) ...[
+            pw.SizedBox(height: 6),
+            _body('Partial run: ${log.partialNote}', size: 8.5),
+          ],
+          _heading('Time, limits and tokens'),
+          _table([
+            ['Item', 'Value'],
+            ['Time budget', '${log.budgetMinutes} min'],
+            ['Time used', '${log.elapsedSeconds ~/ 60} min ${log.elapsedSeconds % 60} s'],
+            ['Per-request timeout', '${log.requestTimeoutSeconds} s'],
+            ['Requests sent', '${log.requests}'],
+            ['Retries', '${log.retries}'],
+            ['Repair passes', '${log.attempts > 1 ? log.attempts - 1 : 0}'],
+            ['Model', log.model.isEmpty ? 'not recorded' : log.model],
+            if (log.reviewerModel.isNotEmpty) ['Reviewer model', log.reviewerModel],
+            ['Tokens in', '${log.promptTokens}'],
+            ['Tokens out', '${log.completionTokens}'],
+          ]),
+          _heading('Stage timeline'),
+          if (log.stages.isEmpty)
+            _body('No stages were recorded.', size: 9)
+          else
+            _table([
+              ['Stage', 'Start', 'Length (s)', 'Note'],
+              ...log.stages.map((s) {
+                final start = DateTime.fromMillisecondsSinceEpoch(s.startedAtMs);
+                final clock = '${start.hour.toString().padLeft(2, '0')}:'
+                    '${start.minute.toString().padLeft(2, '0')}:'
+                    '${start.second.toString().padLeft(2, '0')}';
+                final secs = s.durationMs(log.finishedAtMs == 0 ? null : log.finishedAtMs) / 1000;
+                return [s.label, clock, secs.toStringAsFixed(1), s.note ?? ''];
+              }),
+            ]),
+          _heading('Model reasoning (summary)'),
+          _body(
+              log.reasoningFromProvider && log.reasoningSummary.trim().isNotEmpty
+                  ? 'The provider sent reasoning text. This is a summary of that text, '
+                      'not verbatim chain-of-thought:\n\n${log.reasoningSummary}'
+                  : 'The provider sent no reasoning text for this run. Matric Mock shows '
+                      'stages, content and checks only. It does not invent reasoning.',
+              size: 8.8),
+          _heading('Checks'),
+          if (checks.isEmpty)
+            _body('No checks were recorded.', size: 9)
+          else
+            _table([
+              ['Check', 'Result', 'Detail'],
+              ...checks.map((c) => [c.name, c.passed ? 'PASS' : 'FAIL', c.detail]),
+            ]),
+          _heading('Moderator report'),
+          if (report == null)
+            _body('No moderator report is stored for this paper.', size: 9)
+          else ...[
+            _table([
+              ['Score', 'Approved', 'Model'],
+              ['${report.score}/100', report.approved ? 'Yes' : 'No', report.model],
+            ]),
+            pw.SizedBox(height: 5),
+            _body(report.summary, size: 9),
+            if (report.issues.isNotEmpty) ...[
+              pw.SizedBox(height: 5),
+              _table([
+                ['Severity', 'Category', 'Issue', 'Fix'],
+                ...report.issues.map((i) => [i.severity, i.category, i.detail, i.suggestion]),
+              ]),
+            ],
+          ],
+          _heading('What the app repaired'),
+          if (log.repairs.isEmpty)
+            _body('Nothing needed repair.', size: 9)
+          else
+            ...log.repairs.map((r) => pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 2),
+                  child: _body('-  $r', size: 8.8),
+                )),
+          pw.SizedBox(height: 12),
+          _body(
+              'This log records one AI run on this phone. It is not a DBE document and '
+              'it is not proof that the paper is correct. Check the paper before learners '
+              'use it.',
+              size: 8),
+        ],
+      ),
+    );
+    return _save(doc, 'ai_run_${log.subjectId}_${log.paperNumber}_${log.id}');
   }
 
   String _eventLabel(String type) {
