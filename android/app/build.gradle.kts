@@ -54,6 +54,14 @@ android {
         }
     }
 
+    // AGP's bundled lint crashes on Java 17.0.21 (NoSuchMethodError in
+    // JavaDocParser). Lint is not part of the release build; CI runs
+    // flutter analyze instead.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     packaging {
         resources {
             excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
