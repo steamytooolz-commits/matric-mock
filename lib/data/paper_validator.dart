@@ -33,21 +33,56 @@ class PaperValidator {
   /// and leading or trailing prose.
   static Map<String, dynamic> extractJson(String raw) {
     var text = raw.trim();
-    final fence = RegExp(r'```(?:json)?', caseSensitive: false);
+
+    // Strip a single markdown code fence if present, keeping whatever is inside.
     if (text.contains('```')) {
+      final fence = RegExp(r'```(?:json)?', caseSensitive: false);
       final matches = fence.allMatches(text).toList();
       if (matches.isNotEmpty) {
         final start = matches.first.end;
         final end = matches.length > 1 ? matches[1].start : text.length;
-        text = text.substring(start, end);
+        text = text.substring(start, end).trim();
       }
     }
-    final start = text.indexOf('{');
-    final end = text.lastIndexOf('}');
-    if (start < 0 || end <= start) {
+
+    // Find the first '{' and its matching '}'. This extracts one complete
+    // JSON object even when it is wrapped in fences or surrounded by prose.
+    final firstBrace = text.indexOf('{');
+    if (firstBrace < 0) {
       throw const FormatException('No JSON object found in the model response.');
     }
-    final decoded = jsonDecode(text.substring(start, end + 1));
+    var depth = 0;
+    var inString = false;
+    var escaped = false;
+    int? end;
+    for (var j = firstBrace; j < text.length; j++) {
+      final ch = text[j];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == r'\') {
+          escaped = true;
+        } else if (ch == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch == '"') {
+        inString = true;
+      } else if (ch == '{') {
+        depth++;
+      } else if (ch == '}') {
+        depth--;
+        if (depth == 0) {
+          end = j;
+          break;
+        }
+      }
+    }
+    if (end == null) {
+      throw const FormatException('No JSON object found in the model response.');
+    }
+    final decoded = jsonDecode(text.substring(firstBrace, end + 1));
     if (decoded is! Map) {
       throw const FormatException('The model response is not a JSON object.');
     }
