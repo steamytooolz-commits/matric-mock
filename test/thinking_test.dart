@@ -12,6 +12,7 @@ import 'package:matric_mock/data/settings.dart';
 import 'package:matric_mock/data/paper_validator.dart';
 import 'package:matric_mock/data/sample_papers.dart';
 
+/// SSE body that streams [chunks] as content deltas.
 Stream<List<int>> sseStream(List<String> chunks, {void Function()? afterEach}) async* {
   for (final chunk in chunks) {
     final payload = jsonEncode({
@@ -236,9 +237,9 @@ void main() {
       expect(decoded.partialNote, contains('missing'));
     });
 
-    test('defaults a missing budget to 15 minutes', () {
+    test('defaults a missing budget to 23 minutes', () {
       final decoded = GenerationLog.fromJson({'id': 'x', 'kind': 'mark'});
-      expect(decoded.budgetMinutes, 15);
+      expect(decoded.budgetMinutes, 23);
       expect(decoded.requestTimeoutSeconds, 150);
       expect(decoded.reasoningFromProvider, isFalse);
     });
@@ -315,6 +316,7 @@ void main() {
       final client = AiClient(
         baseUrl: 'https://example.test/v1',
         apiKey: '',
+        // The clock moves past the deadline while the answer streams.
         httpClient: streamingClient(chunks, afterEach: () {
           now = now.add(const Duration(minutes: 6));
         }),
@@ -612,6 +614,7 @@ group('Fresh generation state', () {
         throwsA(isA<AiException>()),
       );
 
+      // Give the async expectation time to settle? generate completes synchronously enough.
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(tracker.repairs, isNotEmpty);
       expect(tracker.attempts, greaterThan(1));
