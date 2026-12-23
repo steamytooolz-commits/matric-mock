@@ -8,18 +8,11 @@ import 'ai_client.dart';
 class LiveAssessment {
   const LiveAssessment({required this.message, required this.riskNote, required this.action});
 
-  /// Short message that can be shown to the learner.
   final String message;
-
-  /// Short note for the integrity timeline.
   final String riskNote;
-
-  /// calm, warn, flag or terminate.
   final String action;
 }
 
-/// Live Exam Moderator: reads the cheat-detection event stream and gives a
-/// short real-time risk assessment. Uses the cheap live model.
 class LiveModeratorService {
   LiveModeratorService(this._client, this._settings);
 
@@ -68,7 +61,7 @@ class LiveModeratorService {
         model: _settings.liveModel,
         messages: messages,
         temperature: 0.2,
-        maxTokens: 16384,
+        maxTokens: 1024,
         jsonMode: true,
       );
       Map<String, dynamic>? json = _tryParseMap(raw.text) ?? _tryParseMap(raw.reasoning);
@@ -89,7 +82,7 @@ class LiveModeratorService {
               ),
             ],
             temperature: 0.2,
-            maxTokens: 16384,
+            maxTokens: 1024,
             jsonMode: true,
           );
           final candidate = _tryParseMap(repair.text) ?? _tryParseMap(repair.reasoning);
