@@ -116,6 +116,7 @@ class AppSettings {
     this.aiMasterEnabled = false,
     this.autoReview = true,
     this.autoMark = false,
+    this.aiBudgetMinutes = 15,
     ProctorSettings? proctoring,
   }) : proctoring = proctoring ?? ProctorSettings();
 
@@ -133,6 +134,7 @@ class AppSettings {
   bool aiMasterEnabled;
   bool autoReview;
   bool autoMark;
+  int aiBudgetMinutes;
   ProctorSettings proctoring;
 
   bool get aiReady =>
@@ -158,25 +160,17 @@ class AppSettings {
         aiMasterEnabled: aiMasterEnabled,
         autoReview: autoReview,
         autoMark: autoMark,
+        aiBudgetMinutes: aiBudgetMinutes,
         proctoring: proctoring.copy(),
       );
 
   Map<String, dynamic> toJson() => {
-        'onboardingComplete': onboardingComplete,
-        'learnerName': learnerName,
-        'grade': grade,
-        'baseUrl': baseUrl,
-        'apiKey': apiKey,
-        'setterModel': setterModel,
-        'reviewerModel': reviewerModel,
-        'liveModel': liveModel,
-        'markerModel': markerModel,
-        'aiModels': aiModels,
-        'extraTimeMinutes': extraTimeMinutes,
-        'aiMasterEnabled': aiMasterEnabled,
-        'autoReview': autoReview,
-        'autoMark': autoMark,
-        'proctoring': proctoring.toJson(),
+        'strictness': strictness.name,
+        'warningsEnabled': warningsEnabled,
+        'autoSubmitEnabled': autoSubmitEnabled,
+        'autoSubmitThreshold': autoSubmitThreshold,
+        'detectors': detectors,
+        'presenceConsent': presenceConsent,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> map) => AppSettings(
@@ -196,6 +190,9 @@ class AppSettings {
         aiMasterEnabled: map['aiMasterEnabled'] == true,
         autoReview: map['autoReview'] is bool ? map['autoReview'] as bool : true,
         autoMark: map['autoMark'] == true,
+        aiBudgetMinutes: map['aiBudgetMinutes'] is num
+            ? (map['aiBudgetMinutes'] as num).round().clamp(5, 60)
+            : 15,
         proctoring: map['proctoring'] is Map
             ? ProctorSettings.fromJson((map['proctoring'] as Map).cast<String, dynamic>())
             : null,
