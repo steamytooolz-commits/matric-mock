@@ -1,6 +1,9 @@
 name: Bootstrap source sync
 
 on:
+  push:
+    paths:
+      - '.github/workflows/bootstrap-sync.yml'
   workflow_dispatch:
 
 permissions:
