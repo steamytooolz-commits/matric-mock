@@ -1,0 +1,725 @@
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:share_plus/share_plus.dart';
+
+import '../core/utils.dart';
+import '../data/caps_data.dart';
+import '../data/models.dart';
+import 'gamification.dart';
+
+/// Builds professional PDF documents and opens the Android share sheet.
+class PdfService {
+  static const _ink = PdfColor.fromInt(0xFF111827);
+  static const _muted = PdfColor.fromInt(0xFF6B7280);
+  static const _line = PdfColor.fromInt(0xFFD1D5DB);
+  static const _accent = PdfColor.fromInt(0xFF1D4ED8);
+  static const _soft = PdfColor.fromInt(0xFFF3F4F6);
+
+  Future<Directory> _dir() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}/matric_mock_pdfs');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  String _safe(String name) =>
+      name.replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '').replaceAll(RegExp(r'\s+'), '_');
+
+  Future<File> _save(pw.Document doc, String name) async {
+    final dir = await _dir();
+    final file = File('${dir.path}/${_safe(name)}.pdf');
+    await file.writeAsBytes(await doc.save(), flush: true);
+    return file;
+  }
+
+  Future<void> share(File file, {String? subject}) async {
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path, mimeType: 'application/pdf')],
+        subject: subject ?? file.uri.pathSegments.last,
+        text: 'Made with Matric Mock',
+      ),
+    );
+  }
+
+  pw.ThemeData get _theme => pw.ThemeData.withFont();
+  pw.Document _newDoc() => pw.Document(theme: _theme);
+
+  String _t(String value) {
+    const map = {
+      '\u2018': "'",
+      '\u2019': "'",
+      '\u201C': '"',
+      '\u201D': '"',
+      '\u2013': '-',
+      '\u2014': '-',
+      '\u2026': '...',
+      '\u00A0': ' ',
+      '\u2022': '-',
+    };
+    var out = value;
+    map.forEach((k, v) => out = out.replaceAll(k, v));
+    return out;
+  }
+
+  pw.Widget _header(SubjectSpec subject, Paper paper) => pw.Container(
+        padding: const pw.EdgeInsets.only(bottom: 8),
+        decoration: const pw.BoxDecoration(
+          border: pw.Border(bottom: pw.BorderSide(color: _line, width: 0.7)),
+        ),
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text('MATRIC MOCK',
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _accent)),
+            pw.Text('${subject.name} - ${paper.paperNumber == 1 ? 'Paper 1' : 'Paper 2'}',
+                style: const pw.TextStyle(fontSize: 8.5, color: _muted)),
+          ],
+        ),
+      );
+
+  pw.Widget _footer(pw.Context context) => pw.Container(
+        padding: const pw.EdgeInsets.only(top: 6),
+        decoration: const pw.BoxDecoration(
+          border: pw.Border(top: pw.BorderSide(color: _line, width: 0.7)),
+        ),
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text('Matric Mock - practice paper, not a DBE document',
+                style: const pw.TextStyle(fontSize: 7.5, color: _muted)),
+            pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
+                style: const pw.TextStyle(fontSize: 7.5, color: _muted)),
+          ],
+        ),
+      );
+
+  pw.Widget _heading(String text) => pw.Padding(
+        padding: const pw.EdgeInsets.only(top: 12, bottom: 5),
+        child: pw.Text(_t(text),
+            style: pw.TextStyle(fontSize: 11.5, fontWeight: pw.FontWeight.bold, color: _ink)),
+      );
+
+  pw.Widget _body(String text, {double size = 9.5}) => pw.Text(
+        _t(text),
+        style: pw.TextStyle(fontSize: size, color: _ink, lineSpacing: 2.2),
+      );
+
+  pw.Widget _table(List<List<String>> rows) {
+    if (rows.isEmpty) return pw.SizedBox();
+    return pw.Table(
+      border: pw.TableBorder.all(color: _line, width: 0.6),
+      children: rows.map((row) {
+        return pw.TableRow(
+          children: row.map((cell) {
+            return pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+              child: pw.Text(_t(cell),
+                  style: const pw.TextStyle(fontSize: 8.5, color: _ink)),
+            );
+          }).toList(),
+        );
+      }).toList(),
+    );
+  }
+
+  pw.Widget _answerLines(int lines) => pw.Column(
+        children: List.generate(
+          lines,
+          (i) => pw.Container(
+            height: 15,
+            decoration: const pw.BoxDecoration(
+              border: pw.Border(bottom: pw.BorderSide(color: _line, width: 0.5)),
+            ),
+          ),
+        ),
+      );
+
+  pw.Widget _questionBlock(QuestionItem q, {bool showOptions = true}) => pw.Container(
+        margin: const pw.EdgeInsets.only(bottom: 10),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.SizedBox(
+                  width: 34,
+                  child: pw.Text(q.number,
+                      style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                ),
+                pw.Expanded(child: _body(q.prompt)),
+                pw.SizedBox(
+                  width: 46,
+                  child: pw.Text('(${q.marks})',
+                      textAlign: pw.TextAlign.right,
+                      style: const pw.TextStyle(fontSize: 9, color: _muted)),
+                ),
+              ],
+            ),
+            if (q.table != null) ...[
+              pw.SizedBox(height: 5),
+              _table(q.table!),
+            ],
+            if (showOptions && q.options.isNotEmpty) ...[
+              pw.SizedBox(height: 4),
+              ...List.generate(q.options.length, (i) {
+                final letter = String.fromCharCode(65 + i);
+                return pw.Padding(
+                  padding: const pw.EdgeInsets.only(left: 34, top: 2),
+                  child: _body('$letter. ${q.options[i]}'),
+                );
+              }),
+            ],
+            pw.SizedBox(height: 6),
+            if (q.type == QuestionType.mcq)
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(left: 34),
+                child: _body('Answer: ________', size: 9),
+              )
+            else if (q.type == QuestionType.essay)
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(left: 34),
+                child: _answerLines(14),
+              )
+            else
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(left: 34),
+                child: _answerLines((q.marks * 2).clamp(2, 10)),
+              ),
+          ],
+        ),
+      );
+
+  // ------------------------------------------------------------- exam paper
+  Future<File> examPaper(Paper paper) async {
+    final subject = CapsData.subjectOrThrow(paper.subjectId);
+    final spec = subject.paper(paper.paperNumber);
+    final doc = _newDoc();
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(40, 34, 40, 38),
+        header: (context) => _header(subject, paper),
+        footer: _footer,
+        build: (context) => [
+          pw.SizedBox(height: 18),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(18),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: _line, width: 0.8),
+              borderRadius: pw.BorderRadius.circular(4),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text('GRADE 12 ${subject.name.toUpperCase()}',
+                    style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+                pw.SizedBox(height: 6),
+                pw.Text(_t('${spec?.label ?? 'Paper'} - ${paper.title}'),
+                    style: const pw.TextStyle(fontSize: 11, color: _muted)),
+                pw.SizedBox(height: 14),
+                pw.Row(children: [
+                  pw.Expanded(
+                      child: _body(
+                          'Time: ${AppUtils.formatDuration(paper.durationMinutes)}', size: 10)),
+                  pw.Expanded(
+                      child: _body('Total marks: ${paper.totalMarks}', size: 10)),
+                ]),
+                pw.SizedBox(height: 4),
+                pw.Row(children: [
+                  pw.Expanded(child: _body('Session: ${paper.session} ${paper.year}', size: 10)),
+                  pw.Expanded(
+                      child: _body('Difficulty: ${paper.difficulty}', size: 10)),
+                ]),
+                pw.SizedBox(height: 12),
+                pw.Text('INSTRUCTIONS TO CANDIDATES',
+                    style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                pw.SizedBox(height: 4),
+                ..._instructions(spec).map(
+                  (line) => pw.Padding(
+                    padding: const pw.EdgeInsets.only(bottom: 2),
+                    child: _body('•  $line', size: 8.8),
+                  ),
+                ),
+                pw.SizedBox(height: 10),
+                _body(
+                    'Name: ______________________________    Class: ____________    Date: ____________',
+                    size: 9),
+              ],
+            ),
+          ),
+          if (spec != null) ...[
+            _heading('Paper structure'),
+            _table([
+              ['Section / question', 'Marks'],
+              ...spec.sections.map((s) => [s.title, '${s.marks}']),
+              ['TOTAL', '${paper.totalMarks}'],
+            ]),
+          ],
+          ...paper.sections.expand((section) => [
+                _heading(section.title),
+                if (section.instructions.trim().isNotEmpty) ...[
+                  pw.Container(
+                    padding: const pw.EdgeInsets.all(8),
+                    color: _soft,
+                    child: _body(section.instructions, size: 9),
+                  ),
+                  pw.SizedBox(height: 8),
+                ],
+                pw.Container(
+                  padding: const pw.EdgeInsets.only(bottom: 3),
+                  child: _body('Marks: ${section.marks}',
+                      size: 8.5),
+                ),
+                pw.Divider(color: _line, height: 8),
+                ...section.questions.map((q) => _questionBlock(q)),
+              ]),
+          pw.SizedBox(height: 14),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(10),
+            color: _soft,
+            child: _body(
+                'END OF PAPER. Total: ${paper.totalMarks} marks. '
+                'Matric Mock is an independent practice tool and is not endorsed by the DBE.',
+                size: 8.5),
+          ),
+        ],
+      ),
+    );
+    return _save(doc, '${subject.shortName}_P${paper.paperNumber}_paper');
+  }
+
+  List<String> _instructions(PaperSpec? spec) {
+    final list = <String>[
+      'This paper consists of ${spec?.sections.length ?? 0} sections. Answer ALL questions.',
+      'Read all instructions carefully before you answer.',
+      'Number your answers exactly as the questions are numbered.',
+      'Write neatly and legibly. Show all calculations where applicable.',
+      'The marks for each question are shown in brackets.',
+      'No answer book is provided; use the spaces in this paper.',
+    ];
+    if (spec != null) {
+      list.add('Duration: ${AppUtils.formatDuration(spec.durationMinutes)}. '
+          'Plan your time using the marks as a guide.');
+    }
+    return list;
+  }
+
+  // ------------------------------------------------------------------- memo
+  Future<File> memo(Paper paper) async {
+    final subject = CapsData.subjectOrThrow(paper.subjectId);
+    final doc = _newDoc();
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(40, 34, 40, 38),
+        header: (context) => _header(subject, paper),
+        footer: _footer,
+        build: (context) => [
+          pw.SizedBox(height: 16),
+          pw.Text('MARKING GUIDELINE',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 4),
+          _body('${subject.name} - ${paper.title}', size: 10),
+          _body('${paper.totalMarks} marks - ${AppUtils.formatDuration(paper.durationMinutes)}',
+              size: 9),
+          pw.SizedBox(height: 10),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(8),
+            color: _soft,
+            child: _body(
+                'Award marks as indicated. Accept any other correct, equivalent answer. '
+                'Do not penalise language errors in content subjects unless the mark is for language.',
+                size: 8.5),
+          ),
+          ...paper.sections.expand((section) => [
+                _heading(section.title),
+                ...section.questions.map((q) => pw.Container(
+                      margin: const pw.EdgeInsets.only(bottom: 10),
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          pw.Row(
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              pw.SizedBox(
+                                width: 34,
+                                child: pw.Text(q.number,
+                                    style: pw.TextStyle(
+                                        fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                              ),
+                              pw.Expanded(child: _body(q.prompt, size: 9)),
+                              pw.SizedBox(
+                                width: 46,
+                                child: pw.Text('(${q.marks})',
+                                    textAlign: pw.TextAlign.right,
+                                    style: const pw.TextStyle(fontSize: 9, color: _muted)),
+                              ),
+                            ],
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.only(left: 34, top: 4),
+                            child: pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                _body(q.memo.answer, size: 9),
+                                if (q.memo.rubric.isNotEmpty) ...[
+                                  pw.SizedBox(height: 3),
+                                  ...q.memo.rubric.map((tick) => pw.Padding(
+                                        padding: const pw.EdgeInsets.only(bottom: 1.5),
+                                        child: _body('•  $tick', size: 8.7),
+                                      )),
+                                ],
+                                pw.SizedBox(height: 3),
+                                pw.Text(
+                                  '${q.memo.cognitiveLevel} - ${q.memo.topic}',
+                                  style: const pw.TextStyle(fontSize: 7.5, color: _muted),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    )),
+              ]),
+          pw.SizedBox(height: 10),
+          _body('TOTAL: ${paper.totalMarks} marks', size: 10),
+        ],
+      ),
+    );
+    return _save(doc, '${subject.shortName}_P${paper.paperNumber}_memo');
+  }
+
+  // ------------------------------------------------------------ answer script
+  Future<File> markedScript(Paper paper, ExamAttempt attempt) async {
+    final subject = CapsData.subjectOrThrow(paper.subjectId);
+    final doc = _newDoc();
+    final score = attempt.score ?? 0;
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(40, 34, 40, 38),
+        header: (context) => _header(subject, paper),
+        footer: _footer,
+        build: (context) => [
+          pw.SizedBox(height: 16),
+          pw.Text('LEARNER ANSWER SCRIPT',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 5),
+          _body('${subject.name} - ${paper.title}', size: 10),
+          pw.SizedBox(height: 8),
+          _table([
+            ['Learner', 'Score', 'Percentage', 'CAPS level', 'Date'],
+            [
+              'Matric Mock learner',
+              '${score.toStringAsFixed(score % 1 == 0 ? 0 : 1)} / ${paper.totalMarks}',
+              '${attempt.percentage.toStringAsFixed(1)}%',
+              'Level ${AppUtils.capsLevel(attempt.percentage)}',
+              AppUtils.formatDateTime(
+                  DateTime.fromMillisecondsSinceEpoch(attempt.submittedAtMs ?? attempt.startedAtMs)),
+            ],
+          ]),
+          ...paper.sections.expand((section) => [
+                _heading(section.title),
+                ...section.questions.map((q) {
+                  final answer = attempt.answers[q.id];
+                  return pw.Container(
+                    margin: const pw.EdgeInsets.only(bottom: 9),
+                    padding: const pw.EdgeInsets.only(bottom: 6),
+                    decoration: const pw.BoxDecoration(
+                      border: pw.Border(bottom: pw.BorderSide(color: _line, width: 0.5)),
+                    ),
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Row(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            pw.SizedBox(
+                              width: 32,
+                              child: pw.Text(q.number,
+                                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                            ),
+                            pw.Expanded(child: _body(q.prompt, size: 8.7)),
+                            pw.SizedBox(
+                              width: 60,
+                              child: pw.Text(
+                                '${(answer?.awardedMarks ?? 0).toStringAsFixed((answer?.awardedMarks ?? 0) % 1 == 0 ? 0 : 1)} / ${q.marks}',
+                                textAlign: pw.TextAlign.right,
+                                style: pw.TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: pw.FontWeight.bold,
+                                    color: _accent),
+                              ),
+                            ),
+                          ],
+                        ),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.only(left: 32, top: 3),
+                          child: pw.Column(
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              if (q.type == QuestionType.mcq)
+                                _body(
+                                    'Selected: ${answer?.selectedIndex == null ? 'none' : String.fromCharCode(65 + answer!.selectedIndex!)}   '
+                                    'Correct: ${q.correctIndex == null ? '-' : String.fromCharCode(65 + q.correctIndex!)}',
+                                    size: 8.7)
+                              else
+                                _body(
+                                    (answer?.text.trim().isEmpty ?? true)
+                                        ? 'No answer given.'
+                                        : answer!.text,
+                                    size: 8.7),
+                              if ((answer?.feedback ?? '').trim().isNotEmpty) ...[
+                                pw.SizedBox(height: 3),
+                                pw.Text(_t('Feedback: ${answer!.feedback}'),
+                                    style: pw.TextStyle(
+                                        fontSize: 8.3,
+                                        fontStyle: pw.FontStyle.italic,
+                                        color: _muted)),
+                              ],
+                              pw.SizedBox(height: 3),
+                              pw.Text(_t('Memo: ${q.memo.answer}'),
+                                  style: const pw.TextStyle(fontSize: 7.8, color: _muted)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ]),
+        ],
+      ),
+    );
+    return _save(doc, '${subject.shortName}_P${paper.paperNumber}_script');
+  }
+
+  // ---------------------------------------------------------------- results
+  Future<File> resultsReport(Paper paper, ExamAttempt attempt) async {
+    final subject = CapsData.subjectOrThrow(paper.subjectId);
+    final doc = _newDoc();
+    final level = AppUtils.capsLevel(attempt.percentage);
+    final topicMap = _topicFeedback(paper, attempt);
+    final feedback = Gamification.topicFeedback(paper, attempt);
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(40, 34, 40, 38),
+        header: (context) => _header(subject, paper),
+        footer: _footer,
+        build: (context) => [
+          pw.SizedBox(height: 16),
+          pw.Text('RESULTS AND READINESS REPORT',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 5),
+          _body('${subject.name} - ${paper.title}', size: 10),
+          pw.SizedBox(height: 12),
+          pw.Row(children: [
+            _statBox('${attempt.percentage.toStringAsFixed(1)}%', 'Score'),
+            pw.SizedBox(width: 8),
+            _statBox('${(attempt.score ?? 0).toStringAsFixed(0)}/${attempt.totalMarks}', 'Marks'),
+            pw.SizedBox(width: 8),
+            _statBox('Level $level', 'CAPS achievement'),
+            pw.SizedBox(width: 8),
+            _statBox(
+                AppUtils.formatDuration((attempt.timeUsedSeconds / 60).round()), 'Time used'),
+          ]),
+          pw.SizedBox(height: 10),
+          _body(AppUtils.capsLevelLabel(level), size: 10),
+          _heading('Section performance'),
+          ...paper.sections.map((section) {
+            var earned = 0.0;
+            for (final q in section.questions) {
+              earned += attempt.answers[q.id]?.awardedMarks ?? 0;
+            }
+            return _bar(section.title, earned, section.marks.toDouble());
+          }),
+          _heading('Topic performance'),
+          ...topicMap.entries.map((e) => _bar(e.key, e.value[0], e.value[1])),
+          _heading('Strengths'),
+          _body(feedback.strengths.isEmpty ? 'Keep working on the basics.' : feedback.strengths.join(', '),
+              size: 9),
+          _heading('Focus areas'),
+          _body(feedback.weaknesses.isEmpty ? 'No clear weak topics yet.' : feedback.weaknesses.join(', '),
+              size: 9),
+          _heading('Question breakdown'),
+          _table([
+            ['Q', 'Topic', 'Marks', 'Awarded'],
+            ...paper.allQuestions.map((q) => [
+                  q.number,
+                  q.memo.topic,
+                  '${q.marks}',
+                  (attempt.answers[q.id]?.awardedMarks ?? 0).toStringAsFixed((attempt.answers[q.id]?.awardedMarks ?? 0) % 1 == 0 ? 0 : 1),
+                ]),
+          ]),
+          pw.SizedBox(height: 12),
+          _body(
+              'This is a practice result. It is not an official DBE result and cannot be used for promotion.',
+              size: 8),
+        ],
+      ),
+    );
+    return _save(doc, '${subject.shortName}_P${paper.paperNumber}_results');
+  }
+
+  pw.Widget _statBox(String value, String label) => pw.Expanded(
+        child: pw.Container(
+          padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+          decoration: pw.BoxDecoration(
+            color: _soft,
+            borderRadius: pw.BorderRadius.circular(3),
+          ),
+          child: pw.Column(
+            children: [
+              pw.Text(_t(value),
+                  textAlign: pw.TextAlign.center,
+                  style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+              pw.SizedBox(height: 2),
+              pw.Text(_t(label),
+                  textAlign: pw.TextAlign.center,
+                  style: const pw.TextStyle(fontSize: 7.5, color: _muted)),
+            ],
+          ),
+        ),
+      );
+
+  pw.Widget _bar(String label, double earned, double total) {
+    final ratio = total <= 0 ? 0.0 : (earned / total).clamp(0.0, 1.0);
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 7),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
+        children: [
+          pw.SizedBox(width: 150, child: _body(label, size: 8.3)),
+          pw.Container(
+            width: 240,
+            height: 8,
+            color: _soft,
+            child: pw.Row(children: [
+              pw.Container(width: 240 * ratio, height: 8, color: _accent),
+            ]),
+          ),
+          pw.SizedBox(width: 8),
+          _body('${earned.toStringAsFixed(0)}/${total.toStringAsFixed(0)}', size: 8),
+        ],
+      ),
+    );
+  }
+
+  Map<String, List<double>> _topicFeedback(Paper paper, ExamAttempt attempt) {
+    final map = <String, List<double>>{};
+    for (final q in paper.allQuestions) {
+      final earned = attempt.answers[q.id]?.awardedMarks;
+      if (earned == null) continue;
+      final topic = q.memo.topic.isEmpty ? 'General' : q.memo.topic;
+      map.putIfAbsent(topic, () => [0, 0]);
+      map[topic]![0] += earned;
+      map[topic]![1] += q.marks;
+    }
+    return map;
+  }
+
+  // --------------------------------------------------------------- integrity
+  Future<File> integrityReport(ExamAttempt attempt, Paper paper) async {
+    final subject = CapsData.subject(paper.subjectId);
+    final report = attempt.integrity;
+    final doc = _newDoc();
+    final events = report?.events ?? const <ProctorEvent>[];
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(40, 34, 40, 38),
+        header: (context) => pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text('MATRIC MOCK - INTEGRITY REPORT',
+                style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: _accent)),
+            pw.Text(_t(subject?.name ?? ''), style: const pw.TextStyle(fontSize: 8, color: _muted)),
+          ],
+        ),
+        footer: _footer,
+        build: (context) => [
+          pw.SizedBox(height: 16),
+          pw.Text('EXAM INTEGRITY REPORT',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 8),
+          _table([
+            ['Exam', 'Submitted', 'Risk score', 'Rating', 'Warnings'],
+            [
+              paper.title,
+              AppUtils.formatDateTime(DateTime.fromMillisecondsSinceEpoch(
+                  attempt.submittedAtMs ?? attempt.startedAtMs)),
+              '${(report?.riskScore ?? 0).toStringAsFixed(0)}/100',
+              report?.rating.toUpperCase() ?? 'CLEAN',
+              '${report?.warningsIssued ?? 0}',
+            ],
+          ]),
+          pw.SizedBox(height: 10),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(9),
+            color: _soft,
+            child: _body(report?.summary ?? 'No integrity data recorded.', size: 9),
+          ),
+          if (report?.autoSubmitted == true) ...[
+            pw.SizedBox(height: 6),
+            _body('The exam was submitted automatically by the proctoring rules.', size: 9),
+          ],
+          _heading('Event timeline'),
+          if (events.isEmpty)
+            _body('No events were recorded.', size: 9)
+          else
+            _table([
+              ['Time', 'Event', 'Severity', 'Detail', 'Risk'],
+              ...events.map((e) => [
+                    AppUtils.formatDateTime(
+                        DateTime.fromMillisecondsSinceEpoch(e.timestampMs)),
+                    _eventLabel(e.type),
+                    e.severity,
+                    e.detail,
+                    '+${e.riskDelta.toStringAsFixed(1)}',
+                  ]),
+            ]),
+          pw.SizedBox(height: 12),
+          _body(
+              'The integrity report is generated on the device. It records detector events only. '
+              'A flag is a signal for review, not proof of dishonesty.',
+              size: 8),
+        ],
+      ),
+    );
+    return _save(doc, 'integrity_report');
+  }
+
+  String _eventLabel(String type) {
+    const labels = {
+      'lifecycle': 'Left the app',
+      'screenOff': 'Screen off',
+      'appSwitch': 'App switch',
+      'splitScreen': 'Split screen',
+      'pip': 'Picture-in-picture',
+      'overlay': 'Overlay detected',
+      'displayChange': 'Display change',
+      'rotation': 'Rotation',
+      'keyboard': 'Keyboard',
+      'paste': 'Paste attempt',
+      'multiTouch': 'Multiple fingers',
+      'longGesture': 'Long gesture',
+      'volume': 'Volume key',
+      'screenshot': 'Screenshot attempt',
+      'debugger': 'Debugger',
+      'root': 'Rooted device',
+      'emulator': 'Emulator',
+      'noFace': 'No face',
+      'multipleFaces': 'Multiple faces',
+      'presenceUnavailable': 'Presence check',
+      'aiModerator': 'AI moderator',
+    };
+    return labels[type] ?? type;
+  }
+}
