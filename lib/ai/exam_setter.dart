@@ -55,6 +55,7 @@ class ExamSetterService {
     void Function(String status)? onStatus,
   }) async {
     final t = tracker;
+    t?.reset();
     if (t != null && t.expired) {
       throw AiException('The time budget ran out before the request started.');
     }
@@ -68,7 +69,8 @@ class ExamSetterService {
         'system',
         'You are a South African Department of Basic Education exam setter and '
         'moderator for Grade 12 CAPS. You write accurate, original, fair papers '
-        'with complete marking guidelines. You answer with JSON only.',
+        'with complete marking guidelines. Answer with one JSON object only. '
+        'Do not include reasoning, explanation or markdown fences.',
       ),
       AiMessage('user', _setterPrompt(subject, spec, difficulty, year, session, focusTopic)),
     ];
@@ -83,7 +85,7 @@ class ExamSetterService {
         model: _settings.setterModel,
         messages: messages,
         temperature: 0.75,
-        maxTokens: 8192,
+        maxTokens: 16384,
         jsonMode: true,
         timeout: _timeoutFor(t),
         shouldStop: () => t?.expired ?? false,
@@ -105,34 +107,103 @@ class ExamSetterService {
       rethrow;
     }
 
-    t?.setStage(GenStage.checkingMarks, note: 'Totals, memo and CAPS structure');
     onStatus?.call('Checking the paper...');
 
+    // Try to read JSON from the model's text first, then from any reasoning it
+    // sent. A reasoning-only model leaves `text` empty and puts everything in
+    // reasoning, which we treat as a clear, non-retryable failure below.
     late Paper paper;
+    ParseFailure? parseFailure;
     try {
       paper = _parse(raw.text, subject, spec, difficulty, year, session);
     } catch (e) {
-      final salvaged = _salvage(raw.text, subject, spec, difficulty, year, session);
-      if (salvaged == null) {
-        if (raw.truncated || (t?.expired ?? false)) {
-          if (finishRun) {
-            t?.finish(
-              status: GenerationStatus.stopped,
-              summary: 'The time budget ran out before a usable paper arrived.',
-              partialNote: 'No sections were complete, so nothing could be saved.',
-              error: e.toString(),
-            );
-          }
-          throw AiException(
-            'The time budget ran out before a usable paper arrived. '
-            'Nothing was saved. Try again or raise the time budget in Settings.',
+      final salvaged = _salvage(raw.text, subject, spec, difficulty, year, session) ??
+          _salvage(raw.reasoning, subject, spec, difficulty, year, session);
+      if (salvaged != null) {
+        paper = salvaged;
+      } else if (raw.truncated || (t?.expired ?? false)) {
+        if (finishRun) {
+          t?.finish(
+            status: GenerationStatus.stopped,
+            summary: 'The time budget ran out before a usable paper arrived.',
+            partialNote: 'No sections were complete, so nothing could be saved.',
+            error: e.toString(),
           );
         }
-        throw AiException('The AI paper could not be read: $e');
+        throw AiException(
+          'The time budget ran out before a usable paper arrived. '
+          'Nothing was saved. Try again or raise the time budget in Settings.',
+        );
+      } else {
+        parseFailure = ParseFailure(e.toString(), raw.reasoning.trim().isNotEmpty && raw.text.trim().isEmpty);
       }
-      paper = salvaged;
     }
 
+    // If parsing failed, attempt repair passes before giving up, so the run
+    // records at least one repair attempt instead of stopping at zero.
+    if (parseFailure != null) {
+      Paper? repairedPaper;
+      for (var i = 0; i < 2; i++) {
+        if (t != null && t.expired) break;
+        final attemptNo = i + 1;
+        t?.countAttempt();
+        t?.setStage(GenStage.fixing, note: 'Repair pass $attemptNo of 2');
+        onStatus?.call('Fixing unreadable JSON (pass $attemptNo)...');
+        t?.noteRepair('Parse repair pass $attemptNo: could not read the JSON paper.');
+        t?.countRequest();
+        try {
+          final repair = await _client.stream(
+            model: _settings.setterModel,
+            messages: [
+              ...messages,
+              AiMessage('assistant', (raw.text.isNotEmpty ? raw.text : raw.reasoning).length > 60000
+                  ? (raw.text.isNotEmpty ? raw.text : raw.reasoning).substring(0, 60000)
+                  : (raw.text.isNotEmpty ? raw.text : raw.reasoning)),
+              AiMessage(
+                'user',
+                'Your previous answer could not be read as JSON. Return the COMPLETE '
+                    'paper as one JSON object only. No reasoning, no markdown fences, '
+                    'no prose. Keep the mark totals at exactly ${spec.totalMarks}.',
+              ),
+            ],
+            temperature: 0.2,
+            maxTokens: 16384,
+            jsonMode: true,
+            timeout: _timeoutFor(t),
+            shouldStop: () => t?.expired ?? false,
+            onText: t?.pushText,
+            onReasoning: t?.pushReasoning,
+            onUsage: (prompt, completion) => t?.addUsage(prompt: prompt, completion: completion),
+            onRetry: (attempt, reason) => t?.noteRetry(reason),
+          );
+          final candidate = _tryParse(repair.text, subject, spec, difficulty, year, session) ??
+              _salvage(repair.text, subject, spec, difficulty, year, session) ??
+              _salvage(repair.reasoning, subject, spec, difficulty, year, session);
+          if (candidate != null) {
+            repairedPaper = candidate;
+            raw = repair;
+            break;
+          }
+          t?.noteRepair('Repair pass $attemptNo returned no readable JSON.');
+        } on AiException catch (e) {
+          t?.noteRepair('Repair pass $attemptNo could not finish: ${e.message}');
+        }
+      }
+
+      if (repairedPaper == null) {
+        if (parseFailure.reasoningOnly) {
+          throw AiException(
+            'The model returned reasoning but no JSON paper. It may be a '
+            'reasoning-only model that cannot return JSON. Try a non-reasoning '
+            'model in Settings.',
+          );
+        }
+        throw AiException('The AI paper could not be read: ${parseFailure.message}');
+      }
+      paper = repairedPaper;
+    }
+
+    t?.setStage(GenStage.checkingMarks, note: 'Totals, memo and CAPS structure');
     var result = PaperValidator.validate(paper, spec);
     t?.addChecks(GenerationLog.paperChecks(paper, spec));
 
@@ -173,7 +244,7 @@ class ExamSetterService {
             ),
           ],
           temperature: 0.2,
-          maxTokens: 8192,
+          maxTokens: 16384,
           jsonMode: true,
           timeout: _timeoutFor(t),
           shouldStop: () => t?.expired ?? false,
@@ -375,6 +446,13 @@ Return ONE JSON object with this exact shape:
     }
   ]
 }
-JSON only. No markdown fences.''';
+JSON only. No markdown fences, no reasoning text, no prose. Output the JSON object and nothing else.''';
   }
+}
+
+
+class ParseFailure {
+  const ParseFailure(this.message, this.reasoningOnly);
+  final String message;
+  final bool reasoningOnly;
 }
