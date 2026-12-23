@@ -115,7 +115,9 @@ class _GeneratorScreenState extends ConsumerState<GeneratorScreen> {
       }
 
       tracker.finish(
-        status: outcome.complete ? GenerationStatus.complete : GenerationStatus.stopped,
+        status: outcome.complete
+            ? GenerationStatus.complete
+            : (tracker.expired ? GenerationStatus.stopped : GenerationStatus.partial),
         summary: outcome.complete
             ? 'Paper generated${settings.autoReview ? ' and moderated' : ''}.'
             : 'The paper is not complete. What arrived was saved.',
