@@ -15,8 +15,6 @@ class MarkOutcome {
   final bool ai;
 }
 
-/// Marks answers. MCQ is exact. Open answers use an offline key-term estimate
-/// or the AI marker when the learner asks for it.
 class MarkerService {
   MarkerService(this._client, this._settings);
 
@@ -40,7 +38,6 @@ class MarkerService {
     return words.toSet();
   }
 
-  /// Offline estimate for an open answer, based on memo key terms.
   static MarkOutcome estimate(QuestionItem q, AnswerRecord answer) {
     if (q.type == QuestionType.mcq) {
       final correct = answer.selectedIndex != null && answer.selectedIndex == q.correctIndex;
@@ -82,7 +79,6 @@ class MarkerService {
     );
   }
 
-  /// Marks all answered open questions with the AI marker.
   Future<Map<String, MarkOutcome>> aiMark(
     Paper paper,
     Map<String, AnswerRecord> answers, {
@@ -153,7 +149,7 @@ class MarkerService {
         ),
       ],
       temperature: 0.1,
-      maxTokens: 16384,
+      maxTokens: 4096,
       jsonMode: true,
     );
 
@@ -164,7 +160,7 @@ class MarkerService {
     } catch (e) {
       parsedJson = _tryParseMap(raw.reasoning);
       if (parsedJson == null) {
-        if (raw.truncated || (t?.expired ?? false)) {
+        if (t?.expired ?? false) {
           throw AiException('The time budget ran out before a usable marked script arrived.');
         }
         parseFailure = _ParseFailure(
@@ -221,7 +217,7 @@ class MarkerService {
               ),
             ],
             temperature: 0.1,
-            maxTokens: 16384,
+            maxTokens: 4096,
             jsonMode: true,
           );
           final candidate = _tryParseMap(repair.text) ?? _tryParseMap(repair.reasoning);
