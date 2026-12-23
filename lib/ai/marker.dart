@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../data/paper_validator.dart';
 import '../data/settings.dart';
 import 'ai_client.dart';
+import 'thinking.dart';
 
 class MarkOutcome {
   const MarkOutcome(this.marks, this.feedback, {this.ai = false});
@@ -82,7 +83,12 @@ class MarkerService {
   }
 
   /// Marks all answered open questions with the AI marker.
-  Future<Map<String, MarkOutcome>> aiMark(Paper paper, Map<String, AnswerRecord> answers) async {
+  Future<Map<String, MarkOutcome>> aiMark(
+    Paper paper,
+    Map<String, AnswerRecord> answers, {
+    ThinkingTracker? tracker,
+  }) async {
+    final t = tracker;
     final items = <Map<String, dynamic>>[];
     final byId = <String, QuestionItem>{};
     for (final q in paper.allQuestions) {
@@ -101,10 +107,35 @@ class MarkerService {
         'learnerAnswer': a.text,
       });
     }
-    if (items.isEmpty) return {};
+    if (items.isEmpty) {
+      t?.finish(
+        status: GenerationStatus.complete,
+        summary: 'No open answers needed AI marking.',
+      );
+      return {};
+    }
 
-    final raw = await _client.complete(
+    t?.setStage(GenStage.marking, note: '${items.length} answers against the memo');
+    t?.addCheck(GenCheck(
+      name: 'Answers sent to the marker',
+      kind: 'structure',
+      passed: true,
+      detail: '${items.length} open answers',
+    ));
+    t?.countRequest();
+
+    final raw = await _client.stream(
       model: _settings.markerModel,
+      timeout: t == null
+          ? const Duration(seconds: 150)
+          : (Duration(seconds: t.remainingSeconds) < const Duration(seconds: 150)
+              ? Duration(seconds: t.remainingSeconds)
+              : const Duration(seconds: 150)),
+      shouldStop: () => t?.expired ?? false,
+      onText: t?.pushText,
+      onReasoning: t?.pushReasoning,
+      onUsage: (prompt, completion) => t?.addUsage(prompt: prompt, completion: completion),
+      onRetry: (attempt, reason) => t?.noteRetry(reason),
       messages: [
         const AiMessage(
           'system',
@@ -126,7 +157,8 @@ class MarkerService {
       jsonMode: true,
     );
 
-    final json = PaperValidator.extractJson(raw);
+    t?.setStage(GenStage.checkingMarks, note: 'Reading the marked script');
+    final json = PaperValidator.extractJson(raw.text);
     final results = json['results'];
     final out = <String, MarkOutcome>{};
     if (results is List) {
@@ -143,6 +175,19 @@ class MarkerService {
         );
       }
     }
+
+    t?.addCheck(GenCheck(
+      name: 'Marker covered every answer',
+      kind: 'memo',
+      passed: out.length == items.length,
+      detail: '${out.length} of ${items.length} answers marked',
+    ));
+    t?.finish(
+      status: out.isEmpty ? GenerationStatus.partial : GenerationStatus.complete,
+      summary: out.isEmpty
+          ? 'The marker returned no marks. Your existing marks were kept.'
+          : 'Marked ${out.length} open answers. Every mark can still be changed.',
+    );
     return out;
   }
 }
