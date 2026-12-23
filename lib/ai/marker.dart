@@ -124,7 +124,7 @@ class MarkerService {
     ));
     t?.countRequest();
 
-    final raw = await _client.stream(
+    var raw = await _client.stream(
       model: _settings.markerModel,
       timeout: t == null
           ? const Duration(seconds: 150)
@@ -153,12 +153,104 @@ class MarkerService {
         ),
       ],
       temperature: 0.1,
-      maxTokens: 4096,
+      maxTokens: 16384,
       jsonMode: true,
     );
 
+    Map<String, dynamic>? parsedJson;
+    _ParseFailure? parseFailure;
+    try {
+      parsedJson = PaperValidator.extractJson(raw.text);
+    } catch (e) {
+      parsedJson = _tryParseMap(raw.reasoning);
+      if (parsedJson == null) {
+        if (raw.truncated || (t?.expired ?? false)) {
+          throw AiException('The time budget ran out before a usable marked script arrived.');
+        }
+        parseFailure = _ParseFailure(
+          e.toString(),
+          raw.reasoning.trim().isNotEmpty && raw.text.trim().isEmpty,
+        );
+      }
+    }
+
+    if (parsedJson == null) {
+      for (var i = 0; i < 2; i++) {
+        if (t != null && t.expired) break;
+        final attemptNo = i + 1;
+        t?.countAttempt();
+        t?.setStage(GenStage.fixing, note: 'Repair pass $attemptNo of 2');
+        t?.noteRepair('Parse repair pass $attemptNo: could not read the marked script.');
+        t?.countRequest();
+        try {
+          final repair = await _client.stream(
+            model: _settings.markerModel,
+            timeout: t == null
+                ? const Duration(seconds: 150)
+                : (Duration(seconds: t.remainingSeconds) < const Duration(seconds: 150)
+                    ? Duration(seconds: t.remainingSeconds)
+                    : const Duration(seconds: 150)),
+            shouldStop: () => t?.expired ?? false,
+            onText: t?.pushText,
+            onReasoning: t?.pushReasoning,
+            onUsage: (prompt, completion) => t?.addUsage(prompt: prompt, completion: completion),
+            onRetry: (attempt, reason) => t?.noteRetry(reason),
+            messages: [
+              const AiMessage(
+                'system',
+                'You are a fair, accurate South African Grade 12 marker. You mark strictly '
+                    'against the memo and rubric, award part marks, and never exceed the '
+                    'question total. Answer with one JSON object only. Do not include '
+                    'reasoning, explanation or markdown fences.',
+              ),
+              AiMessage(
+                'user',
+                'Mark these learner answers against the memo.\n\n'
+                    '${jsonEncode(items)}\n\n'
+                    'Return JSON: {"results":[{"id":"question id","marks":number,"feedback":"short '
+                    'feedback with justification, 1-3 sentences"}]}. Award marks in steps of 0.5 '
+                    'where the rubric allows. JSON only. No markdown fences, no reasoning text, no prose.',
+              ),
+              AiMessage('assistant', (raw.text.isNotEmpty ? raw.text : raw.reasoning).length > 60000
+                  ? (raw.text.isNotEmpty ? raw.text : raw.reasoning).substring(0, 60000)
+                  : (raw.text.isNotEmpty ? raw.text : raw.reasoning)),
+              const AiMessage(
+                'user',
+                'Your previous answer could not be read as JSON. Return the COMPLETE marked '
+                    'script as one JSON object only. No reasoning, no markdown fences, no prose.',
+              ),
+            ],
+            temperature: 0.1,
+            maxTokens: 16384,
+            jsonMode: true,
+          );
+          final candidate = _tryParseMap(repair.text) ?? _tryParseMap(repair.reasoning);
+          if (candidate != null) {
+            parsedJson = candidate;
+            raw = repair;
+            break;
+          }
+          t?.noteRepair('Repair pass $attemptNo returned no readable JSON.');
+        } on AiException catch (e) {
+          t?.noteRepair('Repair pass $attemptNo could not finish: ${e.message}');
+        }
+      }
+    }
+
+    if (parsedJson == null) {
+      if (parseFailure?.reasoningOnly == true) {
+        throw AiException(
+          'The model returned reasoning but no JSON marks. It may be a reasoning-only '
+          'model that cannot return JSON. Try a non-reasoning model in Settings.',
+        );
+      }
+      throw AiException(
+        'The marked script could not be read: ${parseFailure?.message ?? 'No JSON object found.'}',
+      );
+    }
+
     t?.setStage(GenStage.checkingMarks, note: 'Reading the marked script');
-    final json = PaperValidator.extractJson(raw.text);
+    final json = parsedJson;
     final results = json['results'];
     final out = <String, MarkOutcome>{};
     if (results is List) {
@@ -190,4 +282,18 @@ class MarkerService {
     );
     return out;
   }
+}
+
+Map<String, dynamic>? _tryParseMap(String raw) {
+  try {
+    return PaperValidator.extractJson(raw);
+  } catch (_) {
+    return null;
+  }
+}
+
+class _ParseFailure {
+  const _ParseFailure(this.message, this.reasoningOnly);
+  final String message;
+  final bool reasoningOnly;
 }
