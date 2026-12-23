@@ -141,6 +141,10 @@ Requirements: Flutter 3.50+ (Dart 3.14), Android SDK 35, JDK 17.
 The app seeds its four sample papers on first launch. No account, no server and
 no network are needed unless you use AI.
 
+The launcher icon, adaptive icon and splash screen are generated from
+`assets/icon/`. To change them, edit `tools/make_icon.py`, run it, then run
+`dart run flutter_launcher_icons` and `dart run flutter_native_splash:create`.
+
 ## How to add AI keys
 
 1. Open **Settings → AI endpoint**.
