@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../ai/thinking.dart';
 import 'models.dart';
 
 /// Local SQLite storage. No network, no cloud.
@@ -25,7 +26,7 @@ class AppDatabase {
     final path = p.join(dir.path, 'matric_mock.db');
     _db = await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -90,14 +91,97 @@ class AppDatabase {
             value TEXT NOT NULL
           )
         ''');
+        await _createLogTable(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createLogTable(db);
+        }
       },
     );
     return _db!;
   }
 
+  static Future<void> _createLogTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE ai_logs(
+        id TEXT PRIMARY KEY,
+        paper_id TEXT,
+        subject_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        json TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_logs_paper ON ai_logs(paper_id, created_at DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_logs_created ON ai_logs(created_at DESC)',
+    );
+  }
+
   Future<void> close() async {
     await _db?.close();
     _db = null;
+  }
+
+  // ------------------------------------------------------------- AI logs
+  Future<void> saveLog(GenerationLog log) async {
+    final db = await database;
+    await db.insert(
+      'ai_logs',
+      {
+        'id': log.id,
+        'paper_id': log.paperId,
+        'subject_id': log.subjectId,
+        'kind': log.kind,
+        'created_at': log.startedAtMs,
+        'status': log.status.name,
+        'json': log.encode(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<GenerationLog?> log(String id) async {
+    final db = await database;
+    final rows = await db.query('ai_logs', where: 'id = ?', whereArgs: [id], limit: 1);
+    if (rows.isEmpty) return null;
+    return GenerationLog.decode(rows.first['json'] as String);
+  }
+
+  Future<List<GenerationLog>> logs({String? paperId, String? kind, int limit = 50}) async {
+    final db = await database;
+    final where = <String>[];
+    final args = <Object?>[];
+    if (paperId != null) {
+      where.add('paper_id = ?');
+      args.add(paperId);
+    }
+    if (kind != null) {
+      where.add('kind = ?');
+      args.add(kind);
+    }
+    final rows = await db.query(
+      'ai_logs',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
+      orderBy: 'created_at DESC',
+      limit: limit,
+    );
+    return rows.map((row) => GenerationLog.decode(row['json'] as String)).toList();
+  }
+
+  Future<GenerationLog?> latestLogForPaper(String paperId) async {
+    final rows = await logs(paperId: paperId, limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<void> deleteLogsForPaper(String paperId) async {
+    final db = await database;
+    await db.delete('ai_logs', where: 'paper_id = ?', whereArgs: [paperId]);
   }
 
   // ---------------------------------------------------------------- papers
