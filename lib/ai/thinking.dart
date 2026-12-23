@@ -254,7 +254,15 @@ class GenerationLog {
       case GenerationStatus.failed:
         return 'Failed';
       case GenerationStatus.stopped:
-        return 'Stopped at the time budget';
+        final deadlineMs = startedAtMs + budgetMinutes * 60000;
+        final usedBudget = finishedAtMs > 0 && finishedAtMs >= deadlineMs;
+        if (usedBudget) return 'Stopped at the time budget';
+        final note = partialNote.toLowerCase();
+        final err = error.toLowerCase();
+        if (note.contains('output') || err.contains('output')) {
+          return 'Stopped: model ran out of output space';
+        }
+        return 'Stopped: paper incomplete';
     }
   }
 
@@ -506,7 +514,7 @@ class ThinkingTracker extends ChangeNotifier {
     _notify(force: true);
   }
 
-  /// Moves to a new stage and closes the previous one.
+  /// Moves to a new stage  /// Moves to a new stage and closes the previous one.
   void setStage(GenStage stage, {String? note, String? label}) {
     final now = _clock().millisecondsSinceEpoch;
     if (_stages.isNotEmpty &&
@@ -701,7 +709,7 @@ class PartialPaperSalvage {
       if (inString) {
         if (escaped) {
           escaped = false;
-        } else if (ch == r'\\') {
+        } else if (ch == r'\') {
           escaped = true;
         } else if (ch == '"') {
           inString = false;
