@@ -231,11 +231,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: const Text('Auto-moderate generated papers',
                       style: TextStyle(fontSize: 13)),
                 ),
-                const SizedBox(height: 4),
-                Text(
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  initialValue: settings.aiBudgetMinutes,
+                  decoration: const InputDecoration(
+                    labelText: 'AI time budget per paper',
+                    helperText: 'The setter and reviewer share this deadline. When it '
+                        'ends, the run keeps what arrived and says what is missing.',
+                    helperStyle:
+                        TextStyle(fontSize: 10.5, color: AppColors.textSecondary),
+                  ),
+                  items: const [5, 10, 15, 30]
+                      .map((m) => DropdownMenuItem(
+                            value: m,
+                            child: Text(m == 15 ? '15 minutes (default)' : '$m minutes'),
+                          ))
+                      .toList(),
+                  onChanged: (v) => controller
+                      .update((s) => s.aiBudgetMinutes = v ?? 15),
+                ),
+                const SizedBox(height: 12),
+                const Text(
                   'Each role can use a different model. A paper is only marked approved '
                   'after the Reviewer passes it.',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 10.5, color: AppColors.textSecondary, height: 1.4),
                 ),
               ],
