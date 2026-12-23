@@ -5,12 +5,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:matric_mock/ai/ai_client.dart';
 import 'package:matric_mock/ai/exam_setter.dart';
+import 'package:matric_mock/ai/reviewer.dart';
 import 'package:matric_mock/ai/thinking.dart';
 import 'package:matric_mock/data/caps_data.dart';
 import 'package:matric_mock/data/settings.dart';
 import 'package:matric_mock/data/paper_validator.dart';
+import 'package:matric_mock/data/sample_papers.dart';
 
-/// SSE body that streams [chunks] as content deltas.
 Stream<List<int>> sseStream(List<String> chunks, {void Function()? afterEach}) async* {
   for (final chunk in chunks) {
     final payload = jsonEncode({
@@ -314,7 +315,6 @@ void main() {
       final client = AiClient(
         baseUrl: 'https://example.test/v1',
         apiKey: '',
-        // The clock moves past the deadline while the answer streams.
         httpClient: streamingClient(chunks, afterEach: () {
           now = now.add(const Duration(minutes: 6));
         }),
@@ -612,7 +612,119 @@ group('Fresh generation state', () {
         throwsA(isA<AiException>()),
       );
 
-      // Give the async expectation time to settle? generate completes synchronously enough.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(tracker.repairs, isNotEmpty);
+      expect(tracker.attempts, greaterThan(1));
+      expect(tracker.requests, greaterThan(1));
+    });
+  });
+
+  group('Moderator parsing', () {
+    test('parses fenced JSON', () async {
+      final subject = CapsData.subjectOrThrow('english');
+      final spec = subject.paper(1)!;
+      final paper = englishPaper1();
+      final tracker = ThinkingTracker(
+        kind: 'review',
+        subjectId: subject.id,
+        subjectName: subject.name,
+        paperNumber: 1,
+        paperTitle: 'English Paper 1',
+        model: 'moderator-model',
+        budgetMinutes: 15,
+      );
+
+      final chunks = [
+        '```json\n{"score":80,"approved":true,"summary":"Looks good","issues":[]}\n```',
+      ];
+      final client = AiClient(
+        baseUrl: 'https://example.test/v1',
+        apiKey: '',
+        httpClient: streamingClient(chunks),
+      );
+      final settings = AppSettings(
+        baseUrl: 'https://example.test/v1',
+        reviewerModel: 'moderator-model',
+        aiMasterEnabled: true,
+      );
+      final reviewer = ReviewerService(client, settings);
+
+      final report = await reviewer.review(paper, spec, tracker: tracker);
+      expect(report.summary, 'Looks good');
+      expect(report.issues, isEmpty);
+    });
+
+    test('parses JSON with text around it', () async {
+      final subject = CapsData.subjectOrThrow('english');
+      final spec = subject.paper(1)!;
+      final paper = englishPaper1();
+
+      final chunks = [
+        'Here you go: {"score":75,"approved":false,"summary":"Needs polish","issues":[]}',
+      ];
+      final client = AiClient(
+        baseUrl: 'https://example.test/v1',
+        apiKey: '',
+        httpClient: streamingClient(chunks),
+      );
+      final settings = AppSettings(
+        baseUrl: 'https://example.test/v1',
+        reviewerModel: 'moderator-model',
+        aiMasterEnabled: true,
+      );
+      final reviewer = ReviewerService(client, settings);
+
+      final report = await reviewer.review(paper, spec);
+      expect(report.summary, 'Needs polish');
+    });
+
+    test('reasoning-only failure attempts a repair pass', () async {
+      var now = DateTime(2026, 1, 1, 9);
+      final tracker = ThinkingTracker(
+        kind: 'review',
+        subjectId: 'english',
+        subjectName: 'English Home Language',
+        paperNumber: 1,
+        paperTitle: 'English Paper 1',
+        model: 'reasoning-model',
+        budgetMinutes: 15,
+        clock: () => now,
+      );
+      final subject = CapsData.subjectOrThrow('english');
+      final spec = subject.paper(1)!;
+      final paper = englishPaper1();
+
+      final client = AiClient(
+        baseUrl: 'https://example.test/v1',
+        apiKey: '',
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          final stream = () async* {
+            yield utf8.encode('data: ${jsonEncode({
+                  'choices': [
+                    {'delta': {'reasoning_content': 'Thinking about the paper...'}}
+                  ]
+                })}\n\n');
+            yield utf8.encode('data: [DONE]\n\n');
+          }();
+          return http.StreamedResponse(
+            stream,
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          );
+        }),
+      );
+      final settings = AppSettings(
+        baseUrl: 'https://example.test/v1',
+        reviewerModel: 'reasoning-model',
+        aiMasterEnabled: true,
+      );
+      final reviewer = ReviewerService(client, settings);
+
+      expect(
+        () => reviewer.review(paper, spec, tracker: tracker),
+        throwsA(isA<AiException>()),
+      );
+
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(tracker.repairs, isNotEmpty);
       expect(tracker.attempts, greaterThan(1));
