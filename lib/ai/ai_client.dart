@@ -33,6 +33,7 @@ class AiResult {
     this.streamed = false,
     this.requests = 1,
     this.retries = 0,
+    this.finishReason = '',
     this.truncated = false,
   });
 
@@ -45,8 +46,11 @@ class AiResult {
   final int requests;
   final int retries;
 
-  /// True when the answer stopped early (timeout or budget) and [text] is only
-  /// the part that arrived.
+  /// Provider finish reason, e.g. 'stop' or 'length'.
+  final String finishReason;
+
+  /// True when the answer stopped early (timeout, budget or output limit) and
+  /// [text] is only the part that arrived.
   final bool truncated;
 
   bool get hasText => text.trim().isNotEmpty;
@@ -54,11 +58,6 @@ class AiResult {
   int get totalTokens => promptTokens + completionTokens;
 }
 
-/// Minimal OpenAI-compatible client. Works with keyless endpoints too.
-///
-/// Uses server-sent events when the endpoint supports them, so the screen can
-/// show live text, and reads `reasoning` / `reasoning_content` when a provider
-/// sends it. Falls back to a normal JSON answer when streaming is not offered.
 class AiClient {
   AiClient({
     required this.baseUrl,
@@ -121,16 +120,11 @@ class AiClient {
       body['response_format'] = {'type': 'json_object'};
     }
     if (stream) {
-      // Ask for token counts at the end of the stream. Endpoints that do not
-      // know this field ignore it.
       body['stream_options'] = {'include_usage': true};
     }
     return body;
   }
 
-  /// Streams one completion. [onText] gets content deltas and [onReasoning]
-  /// gets provider reasoning deltas. Retries on timeouts, 429 and 5xx while
-  /// nothing has arrived yet.
   Future<AiResult> stream({
     required String model,
     required List<AiMessage> messages,
@@ -199,6 +193,8 @@ class AiClient {
           streamed: streamed || result.streamed,
           requests: attempt,
           retries: attempt - 1,
+          finishReason: result.finishReason,
+          truncated: result.truncated || result.finishReason == 'length',
         );
       } on AiException catch (e) {
         lastError = e;
@@ -220,8 +216,6 @@ class AiClient {
           rethrow;
         }
         if (partialText.trim().isNotEmpty) {
-          // Do not restart a half-written answer: keep it and let the caller
-          // repair or salvage it.
           return AiResult(
             text: partialText,
             reasoning: reasoning.toString(),
@@ -289,7 +283,6 @@ class AiClient {
     final contentType = response.headers['content-type'] ?? '';
     final isEventStream = contentType.contains('event-stream');
     if (!isEventStream) {
-      // Endpoint answered with a normal JSON body.
       final raw = await response.stream.bytesToString().timeout(timeout);
       return _parseWholeBody(raw, model);
     }
@@ -298,6 +291,7 @@ class AiClient {
     final text = StringBuffer();
     var promptTokens = 0;
     var completionTokens = 0;
+    var finishReason = '';
 
     final lines = response.stream
         .transform(utf8.decoder)
@@ -332,6 +326,8 @@ class AiClient {
         if (choices is! List || choices.isEmpty) continue;
         final choice = choices.first;
         if (choice is! Map) continue;
+        final fr = choice['finish_reason'];
+        if (fr is String && fr.isNotEmpty) finishReason = fr;
         final delta = choice['delta'] ?? choice['message'];
         if (delta is! Map) continue;
 
@@ -357,8 +353,6 @@ class AiClient {
       throw AiException('The stream broke: $e', retryable: true);
     }
 
-    // Reasoning deltas were already sent to onReasoning; the caller records
-    // them on the tracker so nothing is duplicated here.
     return AiResult(
       text: text.toString(),
       promptTokens: promptTokens,
@@ -366,15 +360,15 @@ class AiClient {
       model: model,
       streamed: true,
       requests: 1,
+      finishReason: finishReason,
+      truncated: finishReason == 'length',
     );
   }
 
   AiResult _parseWholeBody(String raw, String model) {
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map) {
-        throw AiException('The AI response is not a JSON object.');
-      }
+      if (decoded is! Map) throw AiException('The AI response is not a JSON object.');
       final usage = decoded['usage'];
       var promptTokens = 0;
       var completionTokens = 0;
@@ -383,8 +377,13 @@ class AiClient {
         completionTokens = (usage['completion_tokens'] as num?)?.round() ?? 0;
       }
       final choices = decoded['choices'];
+      var finishReason = '';
       if (choices is List && choices.isNotEmpty) {
         final choice = choices.first;
+        if (choice is Map) {
+          final fr = choice['finish_reason'];
+          if (fr is String) finishReason = fr;
+        }
         final message = choice is Map ? choice['message'] : null;
         final map = message is Map ? message : (choice is Map ? choice : null);
         if (map is Map) {
@@ -397,6 +396,8 @@ class AiClient {
               promptTokens: promptTokens,
               completionTokens: completionTokens,
               model: (decoded['model'] ?? model).toString(),
+              finishReason: finishReason,
+              truncated: finishReason == 'length',
             );
           }
         }
@@ -407,6 +408,8 @@ class AiClient {
             promptTokens: promptTokens,
             completionTokens: completionTokens,
             model: model,
+            finishReason: finishReason,
+            truncated: finishReason == 'length',
           );
         }
       }
@@ -430,7 +433,6 @@ class AiClient {
     return content.toString();
   }
 
-  /// Non-streaming helper kept for the existing callers.
   Future<String> complete({
     required String model,
     required List<AiMessage> messages,
@@ -447,39 +449,26 @@ class AiClient {
       jsonMode: jsonMode,
       timeout: timeout,
     );
-    if (!result.hasText) {
-      throw AiException('The AI response had no message content.');
-    }
+    if (!result.hasText) throw AiException('The AI response had no message content.');
     return result.text;
   }
 
   Future<List<String>> listModels() async {
-    if (_normalisedBase.isEmpty) {
-      throw AiException('No AI base URL set. Add one in Settings.');
-    }
+    if (_normalisedBase.isEmpty) throw AiException('No AI base URL set. Add one in Settings.');
     http.Response response;
     try {
-      response = await _http
-          .get(_endpoint('models'), headers: _headers)
-          .timeout(const Duration(seconds: 45));
+      response = await _http.get(_endpoint('models'), headers: _headers).timeout(const Duration(seconds: 45));
     } on TimeoutException {
       throw AiException('The model list request timed out.');
     } catch (e) {
       throw AiException('Could not reach the endpoint: $e');
     }
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw AiException('Could not load models (${response.statusCode}).');
-    }
+    if (response.statusCode < 200 || response.statusCode >= 300) throw AiException('Could not load models (${response.statusCode}).');
     try {
       final decoded = jsonDecode(response.body);
       final data = decoded['data'];
       if (data is! List) throw AiException('Unexpected model list format.');
-      final models = data
-          .whereType<Map>()
-          .map((m) => (m['id'] ?? '').toString())
-          .where((id) => id.isNotEmpty)
-          .toList()
-        ..sort();
+      final models = data.whereType<Map>().map((m) => (m['id'] ?? '').toString()).where((id) => id.isNotEmpty).toList()..sort();
       return models;
     } catch (e) {
       throw AiException('Could not read the model list: $e');
