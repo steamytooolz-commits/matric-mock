@@ -216,7 +216,7 @@ class _Excerpt extends StatelessWidget {
 
   final String title;
   final String text;
-  final String accent;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
