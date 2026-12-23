@@ -588,13 +588,19 @@ class ThinkingTracker extends ChangeNotifier {
   }
 
   void addCheck(GenCheck check) {
-    _checks.add(check);
+    final index = _checks.lastIndexWhere((c) => c.name == check.name);
+    if (index >= 0) {
+      _checks[index] = check;
+    } else {
+      _checks.add(check);
+    }
     _notify(force: true);
   }
 
   void addChecks(Iterable<GenCheck> checks) {
-    _checks.addAll(checks);
-    _notify(force: true);
+    for (final check in checks) {
+      addCheck(check);
+    }
   }
 
   void finish({
@@ -666,7 +672,7 @@ class ThinkingTracker extends ChangeNotifier {
     final now = _clock().millisecondsSinceEpoch;
     if (!force && now - _lastNotifyMs < 120) return;
     _lastNotifyMs = now;
-    notifyListeners();
+    _notify(force: true);
   }
 }
 
