@@ -44,6 +44,7 @@ class _GeneratorScreenState extends ConsumerState<GeneratorScreen> {
   }
 
   Future<void> _generate() async {
+    if (_busy) return;
     final settings = ref.read(settingsProvider);
     if (!settings.aiReady) {
       setState(() {
