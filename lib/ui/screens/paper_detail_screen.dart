@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ai/thinking.dart';
 import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../data/caps_data.dart';
@@ -8,6 +9,8 @@ import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../helpers.dart';
 import '../widgets/common.dart';
+import '../widgets/thinking_panel.dart';
+import 'thinking_review_screen.dart';
 
 class PaperDetailScreen extends ConsumerStatefulWidget {
   const PaperDetailScreen({super.key, required this.paperId});
@@ -21,6 +24,7 @@ class PaperDetailScreen extends ConsumerStatefulWidget {
 class _PaperDetailScreenState extends ConsumerState<PaperDetailScreen> {
   bool _busy = false;
   String _busyLabel = '';
+  ThinkingTracker? _tracker;
 
   Future<void> _run(String label, Future<void> Function() action) async {
     if (_busy) return;
@@ -45,13 +49,41 @@ class _PaperDetailScreenState extends ConsumerState<PaperDetailScreen> {
   Future<void> _moderate(Paper paper) async {
     final spec = CapsData.paper(paper.subjectId, paper.paperNumber);
     if (spec == null) return;
-    await _run('Moderating paper...', () async {
-      final report = await ref.read(reviewerProvider).review(paper, spec);
+    if (_busy) return;
+    final settings = ref.read(settingsProvider);
+    final tracker = ThinkingTracker(
+      kind: 'review',
+      subjectId: paper.subjectId,
+      subjectName: CapsData.subjectName(paper.subjectId),
+      paperNumber: paper.paperNumber,
+      paperTitle: paper.title,
+      model: settings.reviewerModel,
+      budgetMinutes: settings.aiBudgetMinutes,
+      requestTimeoutSeconds: 150,
+    );
+    setState(() {
+      _busy = true;
+      _busyLabel = 'Moderating paper...';
+      _tracker = tracker;
+    });
+    final db = ref.read(databaseProvider);
+    try {
+      final report = await ref.read(reviewerProvider).review(paper, spec, tracker: tracker);
       final updated = paper.copyWith(
         status: report.approved ? 'approved' : 'needs_review',
         moderation: report,
       );
-      await ref.read(databaseProvider).savePaper(updated);
+      await db.savePaper(updated);
+      tracker.finish(
+        status: report.approved ? GenerationStatus.complete : GenerationStatus.partial,
+        summary: report.summary,
+        paperId: paper.id,
+        approved: report.approved,
+        moderationScore: report.score,
+      );
+      await db.saveLog(tracker.toLog());
+      ref.invalidate(paperLogsProvider(widget.paperId));
+      ref.invalidate(recentLogsProvider);
       ref.invalidate(paperProvider(widget.paperId));
       ref.invalidate(subjectPapersProvider(paper.subjectId));
       ref.invalidate(dashboardProvider);
@@ -64,7 +96,19 @@ class _PaperDetailScreenState extends ConsumerState<PaperDetailScreen> {
           error: !report.approved,
         );
       }
-    });
+    } catch (e) {
+      tracker.finish(status: GenerationStatus.failed, error: '$e', paperId: paper.id);
+      await db.saveLog(tracker.toLog());
+      if (mounted) showSnack(context, 'Moderation failed: $e', error: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _busyLabel = '';
+          _tracker = null;
+        });
+      }
+    }
   }
 
   Future<void> _applyFixes(Paper paper, ModerationReport report) async {
@@ -208,6 +252,8 @@ class _PaperDetailScreenState extends ConsumerState<PaperDetailScreen> {
     final spec = subject.paper(paper.paperNumber);
     final report = paper.moderation;
     final aiReady = ref.watch(settingsProvider).aiReady;
+    final logs =
+        ref.watch(paperLogsProvider(widget.paperId)).value ?? const <GenerationLog>[];
 
     return Stack(
       children: [
@@ -281,6 +327,14 @@ class _PaperDetailScreenState extends ConsumerState<PaperDetailScreen> {
                 ),
               ),
               const SizedBox(height: 14),
+            ],
+            if (_tracker != null) ...[
+              ThinkingPanel(
+                tracker: _tracker!,
+                accent: AppColors.info,
+                title: _busyLabel.isEmpty ? 'Moderator is working' : _busyLabel,
+              ),
+              const SizedBox(height: 16),
             ],
             SectionHeader(
               'Moderation',
@@ -394,6 +448,57 @@ class _PaperDetailScreenState extends ConsumerState<PaperDetailScreen> {
                   ],
                 ),
               ),
+            if (logs.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              SectionHeader('AI run history',
+                  subtitle: 'Open a record to see stages, checks, tokens and limits'),
+              ...logs.take(4).map((log) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: AppCard(
+                      padding: const EdgeInsets.all(12),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ThinkingReviewScreen(logId: log.id),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            log.status == GenerationStatus.complete
+                                ? Icons.check_circle_outline
+                                : Icons.history,
+                            size: 18,
+                            color: log.status == GenerationStatus.complete
+                                ? AppColors.success
+                                : AppColors.warning,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${log.kind == 'mark' ? 'AI marking' : log.kind == 'review' ? 'Moderator review' : 'Paper generation'} - ${log.statusLabel}',
+                                  style: const TextStyle(
+                                      fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                                Text(
+                                  '${AppUtils.formatDateTime(DateTime.fromMillisecondsSinceEpoch(log.startedAtMs))} - '
+                                  '${log.elapsedSeconds ~/ 60}m ${log.elapsedSeconds % 60}s - '
+                                  '${log.totalTokens} tokens',
+                                  style: const TextStyle(
+                                      fontSize: 10.5, color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right,
+                              size: 18, color: AppColors.textSecondary),
+                        ],
+                      ),
+                    ),
+                  )),
+            ],
             const SizedBox(height: 16),
             SectionHeader('Paper content'),
             ...paper.sections.map((section) => AppCard(
