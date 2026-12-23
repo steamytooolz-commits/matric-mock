@@ -310,7 +310,7 @@ class GenerationLog {
         paperTitle: (map['paperTitle'] ?? '').toString(),
         model: (map['model'] ?? '').toString(),
         reviewerModel: (map['reviewerModel'] ?? '').toString(),
-        budgetMinutes: (map['budgetMinutes'] as num?)?.toInt() ?? 15,
+        budgetMinutes: (map['budgetMinutes'] as num?)?.toInt() ?? 23,
         requestTimeoutSeconds: (map['requestTimeoutSeconds'] as num?)?.toInt() ?? 150,
         startedAtMs: (map['startedAtMs'] as num?)?.toInt() ?? 0,
         finishedAtMs: (map['finishedAtMs'] as num?)?.toInt() ?? 0,
