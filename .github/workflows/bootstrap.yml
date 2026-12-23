@@ -19,12 +19,11 @@ jobs:
       - name: Download and verify the source archive
         run: |
           curl -fsSL -o /tmp/src.tar.gz "https://filebin.net/matricmock93f561/matric-mock-source.tar.gz"
-          echo "eb8786140a2c72442687d17ee0674c366d685a3f143425e5c8f18c16db75fbfd  /tmp/src.tar.gz" | sha256sum -c -
+          echo "dcc01445abc451268b1c14dec36385ddea80b44e1a5449a19659153ff0381beb  /tmp/src.tar.gz" | sha256sum -c -
 
       - name: Unpack and commit the project
         run: |
           tar xzf /tmp/src.tar.gz -C .
-          rm -f .github/workflows/bootstrap.yml
           git config user.name "steamytooolz-commits"
           git config user.email "259921229+steamytooolz-commits@users.noreply.github.com"
           git add -A
