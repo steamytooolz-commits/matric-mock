@@ -5,6 +5,7 @@ import '../ai/exam_setter.dart';
 import '../ai/live_moderator.dart';
 import '../ai/marker.dart';
 import '../ai/reviewer.dart';
+import '../ai/thinking.dart';
 import '../data/caps_data.dart';
 import '../data/database.dart';
 import '../data/models.dart';
@@ -53,9 +54,26 @@ final settingsProvider =
 
 final aiClientProvider = Provider<AiClient>((ref) {
   final settings = ref.watch(settingsProvider);
-  final client = AiClient(baseUrl: settings.baseUrl, apiKey: settings.apiKey);
+  final client = AiClient(
+    baseUrl: settings.baseUrl,
+    apiKey: settings.apiKey,
+    requestTimeout: const Duration(seconds: 150),
+  );
   ref.onDispose(client.close);
   return client;
+});
+
+final thinkingLogProvider = FutureProvider.family<GenerationLog?, String>((ref, id) async {
+  return ref.watch(databaseProvider).log(id);
+});
+
+final paperLogsProvider =
+    FutureProvider.family<List<GenerationLog>, String>((ref, paperId) async {
+  return ref.watch(databaseProvider).logs(paperId: paperId, limit: 20);
+});
+
+final recentLogsProvider = FutureProvider<List<GenerationLog>>((ref) async {
+  return ref.watch(databaseProvider).logs(limit: 30);
 });
 
 final examSetterProvider = Provider<ExamSetterService>((ref) => ExamSetterService(
