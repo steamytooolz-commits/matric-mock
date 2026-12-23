@@ -65,7 +65,24 @@ jobs:
           EOF
 
       - name: Build signed APK
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        run: |
+          set -o pipefail
+          flutter build apk --release --build-number=${{ github.run_number }} 2>&1 | tee /tmp/build.log
+
+      - name: Save failure log
+        if: failure()
+        run: |
+          {
+            echo "Build failed on run ${{ github.run_number }} at $(date -u)"
+            echo '```'
+            tail -c 120000 /tmp/build.log 2>/dev/null || echo "no build log"
+            echo '```'
+          } > build-error.log
+          git config user.name "Matric Mock Bot"
+          git config user.email "bot@steamytooolz.local"
+          git add build-error.log
+          git commit -m "Record build failure log" || true
+          git push origin HEAD:main || true
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
