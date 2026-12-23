@@ -77,7 +77,9 @@ class ExamSetterService {
         tracker: t,
         onStatus: onStatus,
       );
-      if (got.isEmpty) break;
+      if (got.isEmpty) {
+        break;
+      }
       sections.addAll(got);
       index += got.length;
     }
@@ -91,7 +93,9 @@ class ExamSetterService {
         year: year,
         session: session,
       );
-      if (salvaged != null) sections.addAll(salvaged.sections);
+      if (salvaged != null) {
+        sections.addAll(salvaged.sections);
+      }
     }
 
     if (sections.isEmpty) {
@@ -142,7 +146,13 @@ class ExamSetterService {
     var attempts = 0;
     while (!result.isValid && attempts < 2) {
       if (t != null && t.expired) {
-        return _partialOutcome(t, paper, spec, 'The time budget ran out while checking the marks.', finishRun: finishRun);
+        return _partialOutcome(
+          t,
+          paper,
+          spec,
+          'The time budget ran out while checking the marks.',
+          finishRun: finishRun,
+        );
       }
       attempts++;
       t?.countAttempt();
@@ -157,8 +167,21 @@ class ExamSetterService {
         repair = await _client.stream(
           model: _settings.setterModel,
           messages: [
-            const AiMessage('system', 'You are a South African Department of Basic Education exam setter and moderator for Grade 12 CAPS. You fix papers exactly as asked. Answer with one JSON object only. Do not include reasoning, explanation or markdown fences.'),
-            AiMessage('user', 'Here is the current paper JSON:\n\n${paper.encode()}\n\nIt failed validation with these errors:\n- $errors\n\nReturn the COMPLETE corrected paper as one JSON object. Keep every question, fix the mark totals so they total exactly ${spec.totalMarks}, and keep the memo complete. JSON only.'),
+            const AiMessage(
+              'system',
+              'You are a South African Department of Basic Education exam setter and '
+                  'moderator for Grade 12 CAPS. You fix papers exactly as asked. '
+                  'Answer with one JSON object only. Do not include reasoning, '
+                  'explanation or markdown fences.',
+            ),
+            AiMessage(
+              'user',
+              'Here is the current paper JSON:\n\n${paper.encode()}\n\n'
+                  'It failed validation with these errors:\n- $errors\n\n'
+                  'Return the COMPLETE corrected paper as one JSON object. Keep every '
+                  'question, fix the mark totals so they total exactly ${spec.totalMarks}, '
+                  'and keep the memo complete. JSON only.',
+            ),
           ],
           temperature: 0.2,
           maxTokens: 16384,
@@ -187,22 +210,32 @@ class ExamSetterService {
     }
 
     if (!result.isValid) {
-      return _partialOutcome(t, paper, spec, 'Some checks still fail: ${result.errors.take(3).join(' ')}', finishRun: finishRun);
+      return _partialOutcome(
+        t,
+        paper,
+        spec,
+        'Some checks still fail: ${result.errors.take(3).join(' ')}',
+        finishRun: finishRun,
+      );
     }
 
     final warnings = result.warnings;
-    final finished = paper.sections.map((s) => '${s.title} (${s.marks} marks)').toList(growable: false);
+    final finished =
+        paper.sections.map((s) => '${s.title} (${s.marks} marks)').toList(growable: false);
     if (finishRun) {
       t?.finish(
         status: GenerationStatus.complete,
-        summary: 'Full paper written and checked: ${paper.computedMarks} of ${spec.totalMarks} marks in ${paper.sections.length} sections.',
+        summary: 'Full paper written and checked: ${paper.computedMarks} of '
+            '${spec.totalMarks} marks in ${paper.sections.length} sections.',
         paperId: paper.id,
       );
     } else {
       t?.paperId = paper.id;
     }
     return SetterOutcome(
-      paper: paper.copyWith(notes: warnings.isEmpty ? null : 'Validation notes: ${warnings.join(' ')}'),
+      paper: paper.copyWith(
+        notes: warnings.isEmpty ? null : 'Validation notes: ${warnings.join(' ')}',
+      ),
       complete: true,
       note: 'Complete paper saved.',
       finishedSections: finished,
@@ -223,7 +256,14 @@ class ExamSetterService {
   }) async {
     final t = tracker;
     final messages = <AiMessage>[
-      const AiMessage('system', 'You are a South African Department of Basic Education exam setter and moderator for Grade 12 CAPS. You write accurate, original, fair questions with complete marking guidelines. Answer with one JSON object only. Do not include reasoning, explanation or markdown fences.'),
+      const AiMessage(
+        'system',
+        'You are a South African Department of Basic Education exam setter and '
+            'moderator for Grade 12 CAPS. You write accurate, original, fair '
+            'questions with complete marking guidelines. Answer with one JSON '
+            'object only. Do not include reasoning, explanation or markdown '
+            'fences.',
+      ),
       AiMessage('user', _sectionPrompt(subject, spec, sectionSpec, sectionIndex, difficulty, year, session, focusTopic)),
     ];
 
@@ -231,7 +271,7 @@ class ExamSetterService {
       if (t != null && t.expired) return const [];
       if (attempt > 0) {
         t?.countAttempt();
-        t?.setStage(GenStage.fixing, note: 'Retry ${attempt} of 2 for ${sectionSpec.title}');
+        t?.setStage(GenStage.fixing, note: 'Retry $attempt of 2 for ${sectionSpec.title}');
         t?.noteRepair('Section output was cut off or unreadable; retrying.');
         onStatus?.call('Retrying ${sectionSpec.title}...');
       } else {
@@ -263,7 +303,9 @@ class ExamSetterService {
       _lastRawText = raw.text.isNotEmpty ? raw.text : raw.reasoning;
 
       var parsed = _parseSectionsFromResult(raw, subject, spec, sectionSpec, sectionIndex, difficulty, year, session);
-      if (parsed.isNotEmpty) return parsed;
+      if (parsed.isNotEmpty) {
+        return parsed;
+      }
 
       if (t != null && t.expired) return const [];
       t?.countAttempt();
@@ -275,8 +317,15 @@ class ExamSetterService {
           model: _settings.setterModel,
           messages: [
             ...messages,
-            AiMessage('assistant', (raw.text.isNotEmpty ? raw.text : raw.reasoning).length > 60000 ? (raw.text.isNotEmpty ? raw.text : raw.reasoning).substring(0, 60000) : (raw.text.isNotEmpty ? raw.text : raw.reasoning)),
-            const AiMessage('user', 'Your previous answer could not be read as JSON. Return the COMPLETE section as one JSON object only. No reasoning, no markdown fences, no prose. Keep the mark total exact.'),
+            AiMessage('assistant', (raw.text.isNotEmpty ? raw.text : raw.reasoning).length > 60000
+                ? (raw.text.isNotEmpty ? raw.text : raw.reasoning).substring(0, 60000)
+                : (raw.text.isNotEmpty ? raw.text : raw.reasoning)),
+            const AiMessage(
+              'user',
+              'Your previous answer could not be read as JSON. Return the COMPLETE '
+                  'section as one JSON object only. No reasoning, no markdown '
+                  'fences, no prose. Keep the mark total exact.',
+            ),
           ],
           temperature: 0.2,
           maxTokens: _sectionMaxTokens,
@@ -290,7 +339,9 @@ class ExamSetterService {
         );
         _lastRawText = repair.text.isNotEmpty ? repair.text : repair.reasoning;
         parsed = _parseSectionsFromResult(repair, subject, spec, sectionSpec, sectionIndex, difficulty, year, session);
-        if (parsed.isNotEmpty) return parsed;
+        if (parsed.isNotEmpty) {
+          return parsed;
+        }
         t?.noteRepair('Repair pass ${attempt + 1} returned no readable JSON.');
       } on AiException catch (e) {
         t?.noteRepair('Repair pass ${attempt + 1} could not finish: ${e.message}');
@@ -324,7 +375,9 @@ class ExamSetterService {
         final sections = <PaperSection>[];
         for (var i = 0; i < rawSections.length; i++) {
           final rawSection = rawSections[i];
-          if (rawSection is Map) sections.add(PaperSection.fromJson(rawSection.cast<String, dynamic>(), index: i));
+          if (rawSection is Map) {
+            sections.add(PaperSection.fromJson(rawSection.cast<String, dynamic>(), index: i));
+          }
         }
         if (sections.isNotEmpty) return sections;
       }
@@ -339,7 +392,9 @@ class ExamSetterService {
         year: year,
         session: session,
       );
-      if (salvaged != null && salvaged.sections.isNotEmpty) return salvaged.sections;
+      if (salvaged != null && salvaged.sections.isNotEmpty) {
+        return salvaged.sections;
+      }
     }
     return const [];
   }
@@ -356,23 +411,42 @@ class ExamSetterService {
     final map = Map<String, dynamic>.from(sectionJson);
     map['title'] = (map['title'] ?? spec.title).toString();
     final section = PaperSection.fromJson(map, index: index);
-    if (section.questions.isEmpty) throw const FormatException('The section has no questions.');
+    if (section.questions.isEmpty) {
+      throw const FormatException('The section has no questions.');
+    }
     return section;
   }
 
-  Paper? _tryParsePaper(String raw, SubjectSpec subject, PaperSpec spec, String difficulty, int? year, String session) {
+  Paper? _tryParsePaper(
+    String raw,
+    SubjectSpec subject,
+    PaperSpec spec,
+    String difficulty,
+    int? year,
+    String session,
+  ) {
     try {
       final json = PaperValidator.extractJson(raw);
-      return PaperValidator.toPaper(json, spec, subject.id, difficulty: difficulty, year: year, session: session);
+      return PaperValidator.toPaper(json, spec, subject.id,
+          difficulty: difficulty, year: year, session: session);
     } catch (_) {
       return null;
     }
   }
 
-  SetterOutcome _partialOutcome(ThinkingTracker? t, Paper paper, PaperSpec spec, String why, {bool finishRun = true}) {
+  SetterOutcome _partialOutcome(
+    ThinkingTracker? t,
+    Paper paper,
+    PaperSpec spec,
+    String why, {
+    bool finishRun = true,
+  }) {
     final described = PartialPaperSalvage.describe(paper, spec);
     final saved = paper.computedMarks;
-    final note = 'Partial paper saved: ${paper.sections.length} of ${spec.sections.length} sections, $saved of ${spec.totalMarks} marks. Missing: ${described.missing.isEmpty ? 'nothing' : described.missing.join(', ')}. $why';
+    final note = 'Partial paper saved: ${paper.sections.length} of '
+        '${spec.sections.length} sections, $saved of ${spec.totalMarks} marks. '
+        'Missing: ${described.missing.isEmpty ? 'nothing' : described.missing.join(', ')}. '
+        '$why';
     t?.partialNote = note;
     t?.paperId = paper.id;
     if (finishRun) {
@@ -384,7 +458,10 @@ class ExamSetterService {
       );
     }
     return SetterOutcome(
-      paper: paper.copyWith(status: 'draft', notes: 'PARTIAL PAPER. $note'),
+      paper: paper.copyWith(
+        status: 'draft',
+        notes: 'PARTIAL PAPER. $note',
+      ),
       complete: false,
       note: note,
       finishedSections: described.finished,
@@ -392,7 +469,16 @@ class ExamSetterService {
     );
   }
 
-  String _sectionPrompt(SubjectSpec subject, PaperSpec spec, PaperSectionSpec sectionSpec, int sectionIndex, String difficulty, int? year, String session, String? focusTopic) {
+  String _sectionPrompt(
+    SubjectSpec subject,
+    PaperSpec spec,
+    PaperSectionSpec sectionSpec,
+    int sectionIndex,
+    String difficulty,
+    int? year,
+    String session,
+    String? focusTopic,
+  ) {
     final types = sectionSpec.types.join(', ');
     final numberBase = sectionIndex + 1;
     return '''
@@ -419,7 +505,7 @@ REQUIREMENTS:
    Analysis, Evaluation. Give each question a cognitiveLevel.
 4. Include a full marking guideline for EVERY question, with tick-mark rubrics.
 5. Multiple-choice questions need 4 options and a zero-based correctIndex.
-6. Number questions in the usual style (${numberBase}.1, ${numberBase}.2, ...).
+6. Number questions in the usual style ($numberBase.1, $numberBase.2, ...).
 7. Use tables for data-response questions where useful. Give source texts inside
    the section instructions field.
 
@@ -429,7 +515,7 @@ Return ONE JSON object with this exact shape:
   "instructions": "string, may include source text or data",
   "questions": [
     {
-      "number": "${numberBase}.1",
+      "number": "$numberBase.1",
       "prompt": "string",
       "marks": 2,
       "type": "mcq | short | structured | essay | data",
