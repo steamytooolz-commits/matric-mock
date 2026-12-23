@@ -241,14 +241,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     helperStyle:
                         TextStyle(fontSize: 10.5, color: AppColors.textSecondary),
                   ),
-                  items: const [5, 10, 15, 30]
+                  items: kAiBudgetOptions
                       .map((m) => DropdownMenuItem(
                             value: m,
-                            child: Text(m == 15 ? '15 minutes (default)' : '$m minutes'),
+                            child: Text(m == kAiBudgetDefaultMinutes
+                                ? '$m minutes (default)'
+                                : '$m minutes'),
                           ))
                       .toList(),
                   onChanged: (v) => controller
-                      .update((s) => s.aiBudgetMinutes = v ?? 15),
+                      .update((s) => s.aiBudgetMinutes = v ?? kAiBudgetDefaultMinutes),
                 ),
                 const SizedBox(height: 12),
                 const Text(
