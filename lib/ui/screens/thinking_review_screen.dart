@@ -442,7 +442,16 @@ class _ThinkingReviewScreenState extends ConsumerState<ThinkingReviewScreen> {
                 height: 8,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: s.endedAtMs == null ? AppColors.info : AppColors.success,
+                  color: s.endedAtMs == null
+                      ? AppColors.info
+                      : (s.stage == GenStage.stopped
+                          ? (log.status == GenerationStatus.failed
+                              ? AppColors.danger
+                              : AppColors.warning)
+                          : (log.status == GenerationStatus.failed &&
+                                  s.stage == GenStage.checkingMarks
+                              ? AppColors.danger
+                              : AppColors.success)),
                 ),
               ),
               const SizedBox(width: 8),
