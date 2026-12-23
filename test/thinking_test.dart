@@ -8,6 +8,7 @@ import 'package:matric_mock/ai/exam_setter.dart';
 import 'package:matric_mock/ai/thinking.dart';
 import 'package:matric_mock/data/caps_data.dart';
 import 'package:matric_mock/data/settings.dart';
+import 'package:matric_mock/data/paper_validator.dart';
 
 /// SSE body that streams [chunks] as content deltas.
 Stream<List<int>> sseStream(List<String> chunks, {void Function()? afterEach}) async* {
@@ -494,6 +495,128 @@ void main() {
       expect(result.text, 'Plain answer');
       expect(result.streamed, isFalse);
       expect(result.totalTokens, 7);
+    });
+  });
+group('Fresh generation state', () {
+    test('a fresh generation starts with empty state', () {
+      final tracker = ThinkingTracker(
+        kind: 'generate',
+        subjectId: 'english',
+        subjectName: 'English Home Language',
+        paperNumber: 1,
+        paperTitle: 'English Paper 1',
+        model: 'test-model',
+        budgetMinutes: 15,
+      );
+      expect(tracker.excerpt, isEmpty);
+      expect(tracker.reasoningSummary, isEmpty);
+      expect(tracker.reasoningFromProvider, isFalse);
+      expect(tracker.checks, isEmpty);
+      expect(tracker.repairs, isEmpty);
+      expect(tracker.requests, 0);
+      expect(tracker.retries, 0);
+      expect(tracker.currentStage, GenStage.queued);
+    });
+
+    test('reset clears a reused tracker', () {
+      final now = DateTime(2026, 1, 1, 9);
+      final tracker = ThinkingTracker(
+        kind: 'generate',
+        subjectId: 'english',
+        subjectName: 'English',
+        paperNumber: 1,
+        paperTitle: 'Paper',
+        model: 'm',
+        budgetMinutes: 15,
+        clock: () => now,
+      );
+      tracker.pushText('old paper text');
+      tracker.pushReasoning('old reasoning');
+      tracker.countRequest();
+      tracker.noteRepair('old repair');
+      tracker.reset();
+      expect(tracker.excerpt, isEmpty);
+      expect(tracker.reasoningSummary, isEmpty);
+      expect(tracker.reasoningFromProvider, isFalse);
+      expect(tracker.checks, isEmpty);
+      expect(tracker.repairs, isEmpty);
+      expect(tracker.requests, 0);
+      expect(tracker.currentStage, GenStage.queued);
+    });
+  });
+
+  group('JSON extraction', () {
+    test('parsing succeeds with fenced JSON', () {
+      const raw = 'Here is the paper:\n```json\n{"sections":[],"title":"P"}\n```\nThanks';
+      final json = PaperValidator.extractJson(raw);
+      expect(json['title'], 'P');
+      expect(json['sections'], isA<List>());
+    });
+
+    test('parsing succeeds with text around JSON', () {
+      const raw = 'Sure thing: {"a": 1, "b": [2, 3]} hope that helps';
+      final json = PaperValidator.extractJson(raw);
+      expect(json['a'], 1);
+      expect(json['b'], [2, 3]);
+    });
+
+    test('throws when no JSON object is present', () {
+      expect(() => PaperValidator.extractJson('no json here'), throwsA(isA<FormatException>()));
+    });
+  });
+
+  group('Reasoning-only model', () {
+    test('fails cleanly with a repair pass attempted', () async {
+      var now = DateTime(2026, 1, 1, 9);
+      final tracker = ThinkingTracker(
+        kind: 'generate',
+        subjectId: 'english',
+        subjectName: 'English Home Language',
+        paperNumber: 1,
+        paperTitle: 'English Paper 1',
+        model: 'reasoning-model',
+        budgetMinutes: 15,
+        clock: () => now,
+      );
+
+      final client = AiClient(
+        baseUrl: 'https://example.test/v1',
+        apiKey: '',
+        httpClient: MockClient.streaming((request, bodyStream) async {
+          final stream = () async* {
+            yield utf8.encode('data: ${jsonEncode({
+                  'choices': [
+                    {'delta': {'reasoning_content': 'Thinking about (5 marks)...'}}
+                  ]
+                })}\n\n');
+            yield utf8.encode('data: [DONE]\n\n');
+          }();
+          return http.StreamedResponse(
+            stream,
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          );
+        }),
+      );
+      final settings = AppSettings(
+        baseUrl: 'https://example.test/v1',
+        setterModel: 'reasoning-model',
+        aiMasterEnabled: true,
+      );
+      final setter = ExamSetterService(client, settings);
+      final subject = CapsData.subjectOrThrow('english');
+      final spec = subject.paper(1)!;
+
+      expect(
+        () => setter.generate(subject: subject, spec: spec, tracker: tracker),
+        throwsA(isA<AiException>()),
+      );
+
+      // Give the async expectation time to settle? generate completes synchronously enough.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(tracker.repairs, isNotEmpty);
+      expect(tracker.attempts, greaterThan(1));
+      expect(tracker.requests, greaterThan(1));
     });
   });
 }
