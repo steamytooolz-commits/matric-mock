@@ -5,8 +5,6 @@ import '../data/settings.dart';
 import 'ai_client.dart';
 import 'thinking.dart';
 
-/// The Reviewer/Moderator role: checks a generated paper, scores it and returns
-/// a report. A paper is only "approved" after a passing review.
 class ReviewerService {
   ReviewerService(this._client, this._settings);
 
@@ -74,7 +72,7 @@ class ReviewerService {
         model: model,
         messages: messages,
         temperature: 0.2,
-        maxTokens: 16384,
+        maxTokens: 4096,
         jsonMode: true,
         timeout: _timeoutFor(t),
         shouldStop: () => t?.expired ?? false,
@@ -94,7 +92,7 @@ class ReviewerService {
     } catch (e) {
       aiJson = _tryParseMap(raw.reasoning);
       if (aiJson == null) {
-        if (raw.truncated || (t?.expired ?? false)) {
+        if (t?.expired ?? false) {
           throw AiException(
             'The time budget ran out before a usable moderator report arrived.',
           );
@@ -130,7 +128,7 @@ class ReviewerService {
               ),
             ],
             temperature: 0.2,
-            maxTokens: 16384,
+            maxTokens: 4096,
             jsonMode: true,
             timeout: _timeoutFor(t),
             shouldStop: () => t?.expired ?? false,
@@ -220,7 +218,6 @@ class ReviewerService {
     );
   }
 
-  /// Asks the AI to apply the moderator's suggestions to the full paper.
   Future<Paper> applyFixes(Paper paper, ModerationReport report, PaperSpec spec) async {
     final issues = report.issues
         .where((i) => i.suggestion.trim().isNotEmpty || i.detail.trim().isNotEmpty)
@@ -259,9 +256,6 @@ class ReviewerService {
     Map<String, dynamic>? json = _tryParseMap(raw.text) ?? _tryParseMap(raw.reasoning);
     _ParseFailure? parseFailure;
     if (json == null) {
-      if (raw.truncated) {
-        throw AiException('The time budget ran out before a usable fixed paper arrived.');
-      }
       parseFailure = _ParseFailure(
         'No JSON object found in the model response.',
         raw.reasoning.trim().isNotEmpty && raw.text.trim().isEmpty,
