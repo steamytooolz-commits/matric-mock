@@ -165,12 +165,22 @@ class AppSettings {
       );
 
   Map<String, dynamic> toJson() => {
-        'strictness': strictness.name,
-        'warningsEnabled': warningsEnabled,
-        'autoSubmitEnabled': autoSubmitEnabled,
-        'autoSubmitThreshold': autoSubmitThreshold,
-        'detectors': detectors,
-        'presenceConsent': presenceConsent,
+        'onboardingComplete': onboardingComplete,
+        'learnerName': learnerName,
+        'grade': grade,
+        'baseUrl': baseUrl,
+        'apiKey': apiKey,
+        'setterModel': setterModel,
+        'reviewerModel': reviewerModel,
+        'liveModel': liveModel,
+        'markerModel': markerModel,
+        'aiModels': aiModels,
+        'extraTimeMinutes': extraTimeMinutes,
+        'aiMasterEnabled': aiMasterEnabled,
+        'autoReview': autoReview,
+        'autoMark': autoMark,
+        'aiBudgetMinutes': aiBudgetMinutes,
+        'proctoring': proctoring.toJson(),
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> map) => AppSettings(
