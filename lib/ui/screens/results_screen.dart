@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ai/thinking.dart';
 import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../data/caps_data.dart';
@@ -10,7 +11,9 @@ import '../../state/exam_controller.dart';
 import '../../state/providers.dart';
 import '../helpers.dart';
 import '../widgets/common.dart';
+import '../widgets/thinking_panel.dart';
 import 'integrity_report_screen.dart';
+import 'thinking_review_screen.dart';
 
 class ResultsScreen extends ConsumerStatefulWidget {
   const ResultsScreen({super.key, required this.attemptId});
@@ -25,6 +28,8 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
   bool _confettiShown = false;
   bool _busy = false;
   String _busyLabel = '';
+  ThinkingTracker? _tracker;
+  String? _lastLogId;
 
   Future<void> _run(String label, Future<void> Function() action) async {
     if (_busy) return;
@@ -47,9 +52,30 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
   }
 
   Future<void> _aiMark(Paper paper, ExamAttempt attempt) async {
-    await _run('AI marker is working...', () async {
-      final results = await ref.read(markerProvider).aiMark(paper, attempt.answers);
+    if (_busy) return;
+    final settings = ref.read(settingsProvider);
+    final tracker = ThinkingTracker(
+      kind: 'mark',
+      subjectId: paper.subjectId,
+      subjectName: CapsData.subjectName(paper.subjectId),
+      paperNumber: paper.paperNumber,
+      paperTitle: paper.title,
+      model: settings.markerModel,
+      budgetMinutes: settings.aiBudgetMinutes,
+    );
+    setState(() {
+      _busy = true;
+      _busyLabel = 'AI marker is working...';
+      _tracker = tracker;
+    });
+    final db = ref.read(databaseProvider);
+    try {
+      final results =
+          await ref.read(markerProvider).aiMark(paper, attempt.answers, tracker: tracker);
+      tracker.paperId = paper.id;
       if (results.isEmpty) {
+        await db.saveLog(tracker.toLog());
+        ref.invalidate(recentLogsProvider);
         if (mounted) showSnack(context, 'No open answers to mark.');
         return;
       }
@@ -69,12 +95,34 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
       }
       attempt.score = total;
       attempt.aiMarked = true;
-      await ref.read(databaseProvider).saveAttempt(attempt);
+      await db.saveAttempt(attempt);
+      await db.saveLog(tracker.toLog());
       ref.invalidate(attemptProvider(widget.attemptId));
       ref.invalidate(dashboardProvider);
       ref.invalidate(submittedAttemptsProvider);
-      if (mounted) showSnack(context, 'AI marking applied. You can still adjust marks.');
-    });
+      ref.invalidate(paperLogsProvider(paper.id));
+      ref.invalidate(recentLogsProvider);
+      if (mounted) {
+        setState(() => _lastLogId = tracker.id);
+        showSnack(context, 'AI marking applied. You can still adjust marks.');
+      }
+    } catch (e) {
+      tracker.paperId = paper.id;
+      if (!tracker.finished) {
+        tracker.finish(status: GenerationStatus.failed, error: '$e');
+      }
+      await db.saveLog(tracker.toLog());
+      ref.invalidate(recentLogsProvider);
+      if (mounted) showSnack(context, e.toString(), error: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _busyLabel = '';
+          _tracker = null;
+        });
+      }
+    }
   }
 
   Future<void> _manualMark(Paper paper, ExamAttempt attempt, QuestionItem q) async {
@@ -328,6 +376,18 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                   ),
                 ],
               ),
+              if (_lastLogId != null) ...[
+                const SizedBox(height: 6),
+                TextButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => ThinkingReviewScreen(logId: _lastLogId!),
+                    ),
+                  ),
+                  icon: const Icon(Icons.history, size: 16),
+                  label: const Text('Open the AI marking record'),
+                ),
+              ],
               if (attempt.aiMarked) ...[
                 const SizedBox(height: 8),
                 Row(
@@ -481,16 +541,28 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
           if (_busy)
             Positioned.fill(
               child: Container(
-                color: AppColors.background.withValues(alpha: 0.8),
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const CircularProgressIndicator(),
-                      const SizedBox(height: 12),
-                      Text(_busyLabel,
-                          style: const TextStyle(color: AppColors.textSecondary)),
-                    ],
+                color: AppColors.background.withValues(alpha: 0.94),
+                child: SafeArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: _tracker != null
+                        ? ThinkingPanel(
+                            tracker: _tracker!,
+                            accent: AppColors.consumer,
+                            title: _busyLabel.isEmpty ? 'AI marker is working' : _busyLabel,
+                          )
+                        : Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const CircularProgressIndicator(),
+                                const SizedBox(height: 12),
+                                Text(_busyLabel,
+                                    style: const TextStyle(
+                                        color: AppColors.textSecondary)),
+                              ],
+                            ),
+                          ),
                   ),
                 ),
               ),
