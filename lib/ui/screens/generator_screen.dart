@@ -2,13 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ai/ai_client.dart';
+import '../../ai/thinking.dart';
 import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../data/caps_data.dart';
-import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../widgets/common.dart';
-import 'paper_detail_screen.dart';
+import '../widgets/thinking_panel.dart';
+import 'thinking_review_screen.dart';
 
 class GeneratorScreen extends ConsumerStatefulWidget {
   const GeneratorScreen({
@@ -32,7 +33,8 @@ class _GeneratorScreenState extends ConsumerState<GeneratorScreen> {
   bool _busy = false;
   String _status = '';
   String? _error;
-  Paper? _generated;
+  String? _lastLogId;
+  ThinkingTracker? _tracker;
 
   @override
   void dispose() {
@@ -55,15 +57,29 @@ class _GeneratorScreenState extends ConsumerState<GeneratorScreen> {
     if (spec == null) return;
     final year = int.tryParse(_yearController.text.trim()) ?? DateTime.now().year;
 
+    final tracker = ThinkingTracker(
+      kind: 'generate',
+      subjectId: subject.id,
+      subjectName: subject.name,
+      paperNumber: spec.number,
+      paperTitle: '${subject.name} ${spec.label}',
+      model: settings.setterModel,
+      reviewerModel: settings.autoReview ? settings.reviewerModel : '',
+      budgetMinutes: settings.aiBudgetMinutes,
+      requestTimeoutSeconds: 150,
+    );
+
     setState(() {
       _busy = true;
       _error = null;
-      _generated = null;
+      _lastLogId = null;
       _status = 'Starting...';
+      _tracker = tracker;
     });
 
+    final db = ref.read(databaseProvider);
     try {
-      var paper = await ref.read(examSetterProvider).generate(
+      final outcome = await ref.read(examSetterProvider).generate(
             subject: subject,
             spec: spec,
             difficulty: _difficulty,
@@ -72,41 +88,88 @@ class _GeneratorScreenState extends ConsumerState<GeneratorScreen> {
             focusTopic: _topicController.text.trim().isEmpty
                 ? null
                 : _topicController.text.trim(),
+            tracker: tracker,
+            finishRun: false,
             onStatus: (status) {
               if (mounted) setState(() => _status = status);
             },
           );
 
-      await ref.read(databaseProvider).savePaper(paper);
+      var paper = outcome.paper;
+      await db.savePaper(paper);
       ref.invalidate(subjectPapersProvider(subject.id));
       ref.invalidate(dashboardProvider);
 
-      if (settings.autoReview) {
+      if (settings.autoReview && !tracker.expired) {
         if (mounted) setState(() => _status = 'Moderating the paper...');
-        final report = await ref.read(reviewerProvider).review(paper, spec);
+        final report = await ref.read(reviewerProvider).review(paper, spec, tracker: tracker);
         paper = paper.copyWith(
           status: report.approved ? 'approved' : 'needs_review',
           moderation: report,
         );
-        await ref.read(databaseProvider).savePaper(paper);
+        await db.savePaper(paper);
         ref.invalidate(subjectPapersProvider(subject.id));
+        tracker.approved = report.approved;
+        tracker.moderationScore = report.score;
       }
 
+      tracker.finish(
+        status: outcome.complete ? GenerationStatus.complete : GenerationStatus.stopped,
+        summary: outcome.complete
+            ? 'Paper generated${settings.autoReview ? ' and moderated' : ''}.'
+            : 'The paper is not complete. What arrived was saved.',
+        partialNote: outcome.complete ? '' : outcome.note,
+        paperId: paper.id,
+      );
+      await db.saveLog(tracker.toLog());
+      ref.invalidate(recentLogsProvider);
+      ref.invalidate(paperLogsProvider(paper.id));
+
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _tracker = null;
+        _lastLogId = tracker.id;
+      });
+      if (outcome.complete) showConfetti(context);
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => ThinkingReviewScreen(logId: tracker.id)),
+      );
+    } on AiException catch (e) {
+      tracker.finish(
+        status: GenerationStatus.failed,
+        summary: 'The run did not finish.',
+        error: e.message,
+      );
+      await db.saveLog(tracker.toLog());
+      ref.invalidate(recentLogsProvider);
       if (mounted) {
         setState(() {
-          _generated = paper;
-          _status = paper.isApproved
-              ? 'Paper generated and approved.'
-              : 'Paper generated. Review the moderation notes.';
+          _error = e.message;
+          _lastLogId = tracker.id;
         });
-        showConfetti(context);
       }
-    } on AiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Generation failed: $e');
+      tracker.finish(
+        status: GenerationStatus.failed,
+        summary: 'The run did not finish.',
+        error: '$e',
+      );
+      await db.saveLog(tracker.toLog());
+      ref.invalidate(recentLogsProvider);
+      if (mounted) {
+        setState(() {
+          _error = 'Generation failed: $e';
+          _lastLogId = tracker.id;
+        });
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _tracker = null;
+        });
+      }
     }
   }
 
@@ -137,7 +200,8 @@ class _GeneratorScreenState extends ConsumerState<GeneratorScreen> {
                 const SizedBox(height: 10),
                 Text(
                   'The Exam Setter writes a full paper with a marking guideline in the '
-                  'official structure. Marks and totals are checked before it is saved.',
+                  'official structure. Marks and totals are checked before it is saved. '
+                  'You can watch each stage and the live text while it works.',
                   style: TextStyle(
                       fontSize: 11.5,
                       color: AppColors.textSecondary.withValues(alpha: 0.95),
@@ -233,16 +297,37 @@ class _GeneratorScreenState extends ConsumerState<GeneratorScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Reviews save automatically. Auto-review is '
-                  '${settings.autoReview ? 'on' : 'off'} in Settings.',
+                  'Time budget: ${settings.aiBudgetMinutes} min for the setter and reviewer '
+                  'together. Auto-review is ${settings.autoReview ? 'on' : 'off'}. '
+                  'Change both in Settings.',
                   style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary),
                 ),
               ],
             ),
           ),
+          if (_tracker != null) ...[
+            const SizedBox(height: 14),
+            ThinkingPanel(
+              tracker: _tracker!,
+              accent: accent,
+              title: _status.isEmpty ? 'AI is working' : _status,
+            ),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 12),
             ErrorBanner(_error!, onDismiss: () => setState(() => _error = null)),
+            if (_lastLogId != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => ThinkingReviewScreen(logId: _lastLogId!),
+                  ),
+                ),
+                icon: const Icon(Icons.history, size: 17),
+                label: const Text('Open the run record'),
+              ),
+            ],
           ],
           const SizedBox(height: 16),
           FilledButton.icon(
@@ -261,55 +346,11 @@ class _GeneratorScreenState extends ConsumerState<GeneratorScreen> {
             label: Text(_busy ? 'Working...' : 'Generate full paper'),
           ),
           if (_busy) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(_status,
-                      style: const TextStyle(
-                          fontSize: 11.5, color: AppColors.textSecondary)),
-                ),
-              ],
-            ),
-          ],
-          if (_generated != null && !_busy) ...[
-            const SizedBox(height: 14),
-            AppCard(
-              accent: AppColors.success,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.check_circle_outline,
-                          color: AppColors.success, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(_status,
-                            style: const TextStyle(
-                                fontSize: 12.5, fontWeight: FontWeight.w600)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () => Navigator.of(context).pushReplacement(
-                        MaterialPageRoute(
-                          builder: (_) => PaperDetailScreen(paperId: _generated!.id),
-                        ),
-                      ),
-                      child: const Text('Open the paper'),
-                    ),
-                  ),
-                ],
-              ),
+            const SizedBox(height: 10),
+            const Text(
+              'Keep the app open. The run stops on its own when the time budget ends, '
+              'and keeps whatever arrived.',
+              style: TextStyle(fontSize: 10.5, color: AppColors.textSecondary),
             ),
           ],
         ],
