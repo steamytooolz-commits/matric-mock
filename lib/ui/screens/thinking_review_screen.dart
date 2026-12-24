@@ -342,6 +342,32 @@ class _ThinkingReviewScreenState extends ConsumerState<ThinkingReviewScreen> {
                     .toList(),
               ),
       ),
+      const SizedBox(height: 14),
+      const SectionHeader('Web searches used'),
+      AppCard(
+        child: log.webSearches.isEmpty
+            ? const Text('No web search was used.',
+                style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary))
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: log.webSearches
+                    .map((q) => Padding(
+                          padding: const EdgeInsets.only(bottom: 5),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.travel_explore,
+                                  size: 13, color: AppColors.info),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                  child: Text(q,
+                                      style: const TextStyle(fontSize: 11, height: 1.35))),
+                            ],
+                          ),
+                        ))
+                    .toList(),
+              ),
+      ),
       const SizedBox(height: 18),
       if (paper != null)
         Row(
