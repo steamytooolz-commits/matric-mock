@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/settings.dart';
 import '../../services/integrity_engine.dart';
+import '../../services/native_security.dart';
 import '../../state/providers.dart';
 import '../helpers.dart';
 import '../widgets/common.dart';
@@ -30,6 +31,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   List<String> _models = [];
   bool _loadingModels = false;
   bool _saving = false;
+  bool _ignoringBattery = true;
 
   @override
   void initState() {
@@ -44,6 +46,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _marker = TextEditingController(text: s.markerModel);
     _proctor = TextEditingController(text: s.proctorModel);
     _models = List<String>.from(s.aiModels);
+    _refreshBatteryStatus();
+  }
+
+  Future<void> _refreshBatteryStatus() async {
+    final ignoring = await NativeSecurity.isIgnoringBatteryOptimizations();
+    if (mounted) setState(() => _ignoringBattery = ignoring);
   }
 
   @override
@@ -270,6 +278,45 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 18),
+          const SectionHeader('Web search',
+              subtitle: 'Optional browsing for AI roles when the endpoint supports tools.'),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: settings.webSearchEnabled,
+                  onChanged: (v) => controller.update((s) => s.webSearchEnabled = v),
+                  title: const Text('Enable AI web search',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  subtitle: const Text(
+                      'Setters, reviewers, moderators, markers and the proctor may search the web.',
+                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<WebSearchProvider>(
+                  initialValue: settings.webSearchProvider,
+                  decoration: const InputDecoration(labelText: 'Search provider'),
+                  items: const [
+                    DropdownMenuItem(
+                        value: WebSearchProvider.duckduckgo, child: Text('DuckDuckGo')),
+                    DropdownMenuItem(
+                        value: WebSearchProvider.wikipedia, child: Text('Wikipedia')),
+                  ],
+                  onChanged: (v) => controller.update(
+                      (s) => s.webSearchProvider = v ?? WebSearchProvider.duckduckgo),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'If the model or endpoint does not support tools, the app sends a note in '
+                  'the prompt and keeps working.',
+                  style: TextStyle(fontSize: 10.5, color: AppColors.textSecondary, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
           const SectionHeader('Proctoring',
               subtitle: 'Runs on the device. Works with no internet and no AI.'),
           AppCard(
@@ -401,6 +448,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 );
               }).toList(),
+            ),
+          ),
+          const SizedBox(height: 18),
+          const SectionHeader('Exam background',
+              subtitle: 'Keeps a timed exam running while the screen is off'),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'A timed exam keeps a notification and a wake lock so the timer and '
+                  'proctoring stay accurate in the background. Allow Matric Mock to ignore '
+                  'battery optimisation so Android does not stop it.',
+                  style: TextStyle(
+                      fontSize: 11.5, color: AppColors.textSecondary, height: 1.4),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      await NativeSecurity.requestBatteryExemption();
+                      await _refreshBatteryStatus();
+                    },
+                    icon: const Icon(Icons.battery_saver_outlined, size: 17),
+                    label: Text(_ignoringBattery
+                        ? 'Battery exemption active'
+                        : 'Allow background running'),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 18),
