@@ -3,6 +3,7 @@ package com.steamytooolz.matricmock
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.database.ContentObserver
 import android.hardware.display.DisplayManager
@@ -11,6 +12,7 @@ import android.os.Build
 import android.os.Debug
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
@@ -35,6 +37,7 @@ class MainActivity : FlutterActivity() {
     private var captureCallback: Any? = null
     private var screenshotObserver: ContentObserver? = null
     private var observerRegistered = false
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -61,6 +64,22 @@ class MainActivity : FlutterActivity() {
                 "isMultiWindow" -> result.success(isInMultiWindowMode)
                 "isPictureInPicture" -> result.success(if (Build.VERSION.SDK_INT >= 26) isInPictureInPictureMode else false)
                 "isEmulator" -> result.success(isEmulator())
+                "startExamService" -> {
+                    val title = call.arguments as? String ?: "Exam in progress"
+                    ExamForegroundService.start(this, title)
+                    result.success(true)
+                }
+                "stopExamService" -> {
+                    ExamForegroundService.stop(this)
+                    result.success(true)
+                }
+                "acquireWakeLock" -> result.success(acquireWakeLock())
+                "releaseWakeLock" -> {
+                    releaseWakeLock()
+                    result.success(true)
+                }
+                "requestBatteryExemption" -> result.success(requestBatteryExemption())
+                "isIgnoringBatteryOptimizations" -> result.success(isIgnoringBatteryOptimizations())
                 "deviceInfo" -> result.success(mapOf(
                     "model" to Build.MODEL,
                     "manufacturer" to Build.MANUFACTURER,
@@ -68,6 +87,59 @@ class MainActivity : FlutterActivity() {
                 ))
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun acquireWakeLock(): Boolean {
+        return try {
+            if (wakeLock?.isHeld == true) return true
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MatricMock:exam")
+            lock.setReferenceCounted(false)
+            lock.acquire(6 * 60 * 60 * 1000L)
+            wakeLock = lock
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Throwable) {
+        }
+        wakeLock = null
+    }
+
+    private fun requestBatteryExemption(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:$packageName")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                }
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                pm.isIgnoringBatteryOptimizations(packageName)
+            } else {
+                true
+            }
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -173,6 +245,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         stopScreenshotDetection()
+        releaseWakeLock()
+        ExamForegroundService.stop(this)
         runOnUiThread { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
         channel?.setMethodCallHandler(null)
         channel = null
