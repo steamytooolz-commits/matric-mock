@@ -78,6 +78,11 @@ ${spec.isPractical ? '- This is a practical assessment task (PAT) paper.\n' : ''
 
 OFFICIAL CAPS PAPER STRUCTURE (sections, marks and question types):
 $sections
+QUESTION TYPE AND FORMAT RULES FOR THIS PAPER (strict - never break these):
+- Allowed question types: ${_formatRuleTypes(subject, spec, allowed: true)}
+- Banned question types: ${_formatRuleTypes(subject, spec, allowed: false)}
+- Banned formats: ${_formatRuleFormats(subject, spec)}
+
 CAPS TOPIC LIST FOR ${subject.name.toUpperCase()} (use only these topics):
 $topics
 
@@ -92,6 +97,20 @@ MARK ALLOCATION RULES:
 - Allocate marks to the difficulty and length of the task; essays and long questions carry more marks than short recall items.
 - Do not give a question more marks than the time available allows.
 - Spread the marks across the CAPS cognitive levels, with more marks on routine and complex procedures in the middle and senior grades.''';
+  }
+
+  static String _formatRuleTypes(SubjectSpec subject, PaperSpec spec, {required bool allowed}) {
+    final rules = CapsData.paperFormatRules(subject.id, spec.number);
+    if (rules == null) return allowed ? 'any' : 'none';
+    final types = allowed ? rules.allowedTypes : rules.bannedTypes;
+    if (types.isEmpty) return allowed ? 'any CAPS type' : 'none';
+    return types.map(questionTypeLabel).join(', ');
+  }
+
+  static String _formatRuleFormats(SubjectSpec subject, PaperSpec spec) {
+    final rules = CapsData.paperFormatRules(subject.id, spec.number);
+    if (rules == null || rules.bannedFormats.isEmpty) return 'none';
+    return rules.bannedFormats.join(', ');
   }
 
   /// Full text of the paper for review and checking: outline, every question,
@@ -191,6 +210,7 @@ THIS SECTION ONLY:
 - Guidance: ${sectionSpec.guidance}
 - Question types allowed: $types
 - Difficulty: $difficulty
+- Question types and formats banned for this paper are listed in the CAPS brief above. Never use them.
 ${focusTopic == null ? '' : '- Focus the contexts on: $focusTopic\n'}
 REQUIREMENTS:
 1. The questions in this section must add up to exactly ${sectionSpec.marks} marks.
@@ -285,7 +305,7 @@ ${paper.encode()}
 
 CHECK EVERY POINT:
 1. Mark totals per question, per section and for the whole paper. Report any mismatch.
-2. CAPS alignment: correct paper structure, question types and topics from the list above.
+2. CAPS alignment: correct paper structure, question types and topics from the list above. Any question using a banned type or format for this subject and paper is a critical failure: set approved to false and list it.
 3. Cognitive spread: ${capsinCognitiveLevels.join(', ')}.
 4. Clarity of instructions and language errors.
 5. Duplicate or near-duplicate questions.
