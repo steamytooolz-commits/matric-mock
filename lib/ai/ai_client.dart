@@ -3,13 +3,44 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'web_search.dart';
+
 class AiMessage {
-  const AiMessage(this.role, this.content);
+  const AiMessage(
+    this.role,
+    this.content, {
+    this.toolCalls,
+    this.toolCallId,
+    this.name,
+  });
 
   final String role;
   final String content;
+  final List<Map<String, dynamic>>? toolCalls;
+  final String? toolCallId;
+  final String? name;
 
-  Map<String, String> toJson() => {'role': role, 'content': content};
+  Map<String, dynamic> toJson() {
+    final map = <String, dynamic>{'role': role, 'content': content};
+    if (toolCalls != null && toolCalls!.isNotEmpty) {
+      map['tool_calls'] = toolCalls!.map((tc) {
+        final fn = tc['function'] as Map<String, dynamic>? ?? <String, dynamic>{};
+        return <String, dynamic>{
+          'id': tc['id'],
+          'type': tc['type'] ?? 'function',
+          'function': <String, dynamic>{
+            'name': fn['name'],
+            'arguments': fn['arguments'] is String
+                ? fn['arguments']
+                : jsonEncode(fn['arguments'] ?? const {}),
+          },
+        };
+      }).toList();
+    }
+    if (toolCallId != null) map['tool_call_id'] = toolCallId;
+    if (name != null) map['name'] = name;
+    return map;
+  }
 }
 
 class AiException implements Exception {
@@ -26,6 +57,7 @@ class AiException implements Exception {
 class AiResult {
   const AiResult({
     required this.text,
+    this.toolCalls = const [],
     this.reasoning = '',
     this.promptTokens = 0,
     this.completionTokens = 0,
@@ -38,6 +70,7 @@ class AiResult {
   });
 
   final String text;
+  final List<Map<String, dynamic>> toolCalls;
   final String reasoning;
   final int promptTokens;
   final int completionTokens;
@@ -58,6 +91,11 @@ class AiResult {
   int get totalTokens => promptTokens + completionTokens;
 }
 
+/// Minimal OpenAI-compatible client. Works with keyless endpoints too.
+///
+/// Uses server-sent events when the endpoint supports them, so the screen can
+/// show live text, and reads `reasoning` / `reasoning_content` when a provider
+/// sends it. Falls back to a normal JSON answer when streaming is not offered.
 class AiClient {
   AiClient({
     required this.baseUrl,
@@ -108,6 +146,7 @@ class AiClient {
     int maxTokens = 4096,
     bool jsonMode = false,
     bool stream = false,
+    List<Map<String, dynamic>>? tools,
   }) {
     final body = <String, dynamic>{
       'model': model,
@@ -120,11 +159,20 @@ class AiClient {
       body['response_format'] = {'type': 'json_object'};
     }
     if (stream) {
+      // Ask for token counts at the end of the stream. Endpoints that do not
+      // know this field ignore it.
       body['stream_options'] = {'include_usage': true};
+    }
+    if (tools != null && tools.isNotEmpty) {
+      body['tools'] = tools;
+      body['tool_choice'] = 'auto';
     }
     return body;
   }
 
+  /// Streams one completion. [onText] gets content deltas and [onReasoning]
+  /// gets provider reasoning deltas. Retries on timeouts, 429 and 5xx while
+  /// nothing has arrived yet.
   Future<AiResult> stream({
     required String model,
     required List<AiMessage> messages,
@@ -138,12 +186,38 @@ class AiClient {
     void Function(String delta)? onReasoning,
     void Function(int attempt, String reason)? onRetry,
     void Function(int prompt, int completion)? onUsage,
+    bool webSearch = false,
+    WebSearchClient? webSearchClient,
+    List<Map<String, dynamic>>? tools,
+    Future<String> Function(String name, Map<String, dynamic> args)? toolHandler,
+    void Function(String query)? onWebSearch,
   }) async {
     if (_normalisedBase.isEmpty) {
       throw AiException('No AI base URL set. Add one in Settings.');
     }
     final limit = timeout ?? requestTimeout;
     final retriesAllowed = (maxRetriesOverride ?? maxRetries).clamp(0, 5);
+
+    final effectiveTools = tools ?? (webSearch ? _webSearchToolSchema() : null);
+    if (effectiveTools != null) {
+      return _runWithTools(
+        model: model,
+        messages: messages,
+        temperature: temperature,
+        maxTokens: maxTokens,
+        jsonMode: jsonMode,
+        timeout: limit,
+        shouldStop: shouldStop,
+        onText: onText,
+        onReasoning: onReasoning,
+        onUsage: onUsage,
+        webSearch: webSearch,
+        webSearchClient: webSearchClient,
+        tools: effectiveTools,
+        toolHandler: toolHandler,
+        onWebSearch: onWebSearch,
+      );
+    }
 
     var attempt = 0;
     AiException? lastError;
@@ -216,6 +290,8 @@ class AiClient {
           rethrow;
         }
         if (partialText.trim().isNotEmpty) {
+          // Do not restart a half-written answer: keep it and let the caller
+          // repair or salvage it.
           return AiResult(
             text: partialText,
             reasoning: reasoning.toString(),
@@ -247,6 +323,8 @@ class AiClient {
     required void Function(String) onReasoning,
     required void Function(int, int) onUsage,
     required void Function() streamedFlag,
+    bool stream = true,
+    List<Map<String, dynamic>>? tools,
   }) async {
     final request = http.Request('POST', _endpoint('chat/completions'))
       ..headers.addAll(_headers)
@@ -256,7 +334,8 @@ class AiClient {
         temperature: temperature,
         maxTokens: maxTokens,
         jsonMode: jsonMode,
-        stream: true,
+        stream: stream,
+        tools: tools,
       ));
 
     http.StreamedResponse response;
@@ -283,6 +362,7 @@ class AiClient {
     final contentType = response.headers['content-type'] ?? '';
     final isEventStream = contentType.contains('event-stream');
     if (!isEventStream) {
+      // Endpoint answered with a normal JSON body.
       final raw = await response.stream.bytesToString().timeout(timeout);
       return _parseWholeBody(raw, model);
     }
@@ -353,6 +433,8 @@ class AiClient {
       throw AiException('The stream broke: $e', retryable: true);
     }
 
+    // Reasoning deltas were already sent to onReasoning; the caller records
+    // them on the tracker so nothing is duplicated here.
     return AiResult(
       text: text.toString(),
       promptTokens: promptTokens,
@@ -368,7 +450,9 @@ class AiClient {
   AiResult _parseWholeBody(String raw, String model) {
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map) throw AiException('The AI response is not a JSON object.');
+      if (decoded is! Map) {
+        throw AiException('The AI response is not a JSON object.');
+      }
       final usage = decoded['usage'];
       var promptTokens = 0;
       var completionTokens = 0;
@@ -389,9 +473,11 @@ class AiClient {
         if (map is Map) {
           final content = _contentToString(map['content']);
           final reasoning = _contentToString(map['reasoning_content'] ?? map['reasoning']);
-          if (content.trim().isNotEmpty || reasoning.trim().isNotEmpty) {
+          final toolCalls = _parseToolCalls(map['tool_calls']);
+          if (content.trim().isNotEmpty || reasoning.trim().isNotEmpty || toolCalls.isNotEmpty) {
             return AiResult(
               text: content,
+              toolCalls: toolCalls,
               reasoning: reasoning,
               promptTokens: promptTokens,
               completionTokens: completionTokens,
@@ -421,6 +507,33 @@ class AiClient {
     }
   }
 
+  List<Map<String, dynamic>> _parseToolCalls(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map((e) {
+      final m = e.cast<String, dynamic>();
+      final fn = m['function'];
+      final fnMap = fn is Map ? fn.cast<String, dynamic>() : <String, dynamic>{};
+      Map<String, dynamic> args = const {};
+      final rawArgs = fnMap['arguments'];
+      if (rawArgs is String && rawArgs.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawArgs);
+          if (decoded is Map) args = decoded.cast<String, dynamic>();
+        } catch (_) {}
+      } else if (rawArgs is Map) {
+        args = rawArgs.cast<String, dynamic>();
+      }
+      return <String, dynamic>{
+        'id': (m['id'] ?? '').toString(),
+        'type': (m['type'] ?? 'function').toString(),
+        'function': {
+          'name': (fnMap['name'] ?? '').toString(),
+          'arguments': args,
+        },
+      };
+    }).toList();
+  }
+
   String _contentToString(dynamic content) {
     if (content == null) return '';
     if (content is String) return content;
@@ -433,6 +546,7 @@ class AiClient {
     return content.toString();
   }
 
+  /// Non-streaming helper kept for the existing callers.
   Future<String> complete({
     required String model,
     required List<AiMessage> messages,
@@ -440,6 +554,11 @@ class AiClient {
     int maxTokens = 4096,
     bool jsonMode = false,
     Duration? timeout,
+    bool webSearch = false,
+    WebSearchClient? webSearchClient,
+    List<Map<String, dynamic>>? tools,
+    Future<String> Function(String name, Map<String, dynamic> args)? toolHandler,
+    void Function(String query)? onWebSearch,
   }) async {
     final result = await stream(
       model: model,
@@ -448,31 +567,207 @@ class AiClient {
       maxTokens: maxTokens,
       jsonMode: jsonMode,
       timeout: timeout,
+      webSearch: webSearch,
+      webSearchClient: webSearchClient,
+      tools: tools,
+      toolHandler: toolHandler,
+      onWebSearch: onWebSearch,
     );
-    if (!result.hasText) throw AiException('The AI response had no message content.');
+    if (!result.hasText) {
+      throw AiException('The AI response had no message content.');
+    }
     return result.text;
   }
 
   Future<List<String>> listModels() async {
-    if (_normalisedBase.isEmpty) throw AiException('No AI base URL set. Add one in Settings.');
+    if (_normalisedBase.isEmpty) {
+      throw AiException('No AI base URL set. Add one in Settings.');
+    }
     http.Response response;
     try {
-      response = await _http.get(_endpoint('models'), headers: _headers).timeout(const Duration(seconds: 45));
+      response = await _http
+          .get(_endpoint('models'), headers: _headers)
+          .timeout(const Duration(seconds: 45));
     } on TimeoutException {
       throw AiException('The model list request timed out.');
     } catch (e) {
-      throw AiException('Could not reach the endpoint: $e');
+      throw AiException('Could not reach the AI endpoint: $e');
     }
-    if (response.statusCode < 200 || response.statusCode >= 300) throw AiException('Could not load models (${response.statusCode}).');
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw AiException('Could not load models (${response.statusCode}).');
+    }
     try {
       final decoded = jsonDecode(response.body);
       final data = decoded['data'];
       if (data is! List) throw AiException('Unexpected model list format.');
-      final models = data.whereType<Map>().map((m) => (m['id'] ?? '').toString()).where((id) => id.isNotEmpty).toList()..sort();
+      final models = data
+          .whereType<Map>()
+          .map((m) => (m['id'] ?? '').toString())
+          .where((id) => id.isNotEmpty)
+          .toList()
+        ..sort();
       return models;
     } catch (e) {
-      throw AiException('Could not read the model list: $e');
+      throw AiException('Could not read the AI response: $e');
     }
+  }
+
+  static List<Map<String, dynamic>> _webSearchToolSchema() => [
+        {
+          'type': 'function',
+          'function': {
+            'name': 'web_search',
+            'description': 'Search the web for current facts and references.',
+            'parameters': {
+              'type': 'object',
+              'properties': {
+                'query': {'type': 'string', 'description': 'The search query.'},
+              },
+              'required': ['query'],
+            },
+          },
+        },
+      ];
+
+  Future<AiResult> _runWithTools({
+    required String model,
+    required List<AiMessage> messages,
+    required double temperature,
+    required int maxTokens,
+    required bool jsonMode,
+    required Duration timeout,
+    required bool Function()? shouldStop,
+    required void Function(String delta)? onText,
+    required void Function(String delta)? onReasoning,
+    required void Function(int prompt, int completion)? onUsage,
+    required bool webSearch,
+    required WebSearchClient? webSearchClient,
+    required List<Map<String, dynamic>> tools,
+    required Future<String> Function(String name, Map<String, dynamic> args)? toolHandler,
+    required void Function(String query)? onWebSearch,
+  }) async {
+    final client = webSearchClient ?? const DuckDuckGoWebSearchClient();
+    Future<String> handleTool(String name, Map<String, dynamic> args) async {
+      if (toolHandler != null) return toolHandler(name, args);
+      if (name == 'web_search') {
+        final query = (args['query'] ?? '').toString();
+        onWebSearch?.call(query);
+        final results = await client.search(query);
+        if (results.isEmpty) return 'No web results found.';
+        return results
+            .map((r) => '${r.title}\n${r.snippet}\n${r.url}')
+            .join('\n\n');
+      }
+      return 'Unknown tool: $name';
+    }
+
+    final working = List<AiMessage>.from(messages);
+    var promptTokens = 0;
+    var completionTokens = 0;
+
+    try {
+      for (var round = 0; round < 3; round++) {
+        final result = await _one(
+          model: model,
+          messages: working,
+          temperature: temperature,
+          maxTokens: maxTokens,
+          jsonMode: jsonMode,
+          timeout: timeout,
+          shouldStop: shouldStop,
+          onText: (delta) {},
+          onReasoning: onReasoning ?? (delta) {},
+          onUsage: (p, c) {
+            if (p > 0) promptTokens += p;
+            if (c > 0) completionTokens += c;
+            onUsage?.call(p, c);
+          },
+          streamedFlag: () {},
+          stream: false,
+          tools: tools,
+        );
+
+        if (result.toolCalls.isEmpty) {
+          if (onText != null && result.text.isNotEmpty) onText(result.text);
+          return AiResult(
+            text: result.text,
+            toolCalls: result.toolCalls,
+            reasoning: result.reasoning,
+            promptTokens: promptTokens != 0 ? promptTokens : result.promptTokens,
+            completionTokens:
+                completionTokens != 0 ? completionTokens : result.completionTokens,
+            model: result.model,
+            finishReason: result.finishReason,
+            truncated: result.truncated,
+          );
+        }
+
+        working.add(AiMessage('assistant', result.text, toolCalls: result.toolCalls));
+        for (final tc in result.toolCalls) {
+          final fn = tc['function'] as Map<String, dynamic>? ?? <String, dynamic>{};
+          final name = (fn['name'] ?? '').toString();
+          final args = fn['arguments'];
+          final argMap = args is Map<String, dynamic>
+              ? args
+              : (args is Map ? args.cast<String, dynamic>() : <String, dynamic>{});
+          final toolResult = await handleTool(name, argMap);
+          working.add(AiMessage(
+            'tool',
+            toolResult,
+            toolCallId: (tc['id'] ?? '').toString(),
+            name: name,
+          ));
+        }
+      }
+      return AiResult(
+        text: '',
+        promptTokens: promptTokens,
+        completionTokens: completionTokens,
+        model: model,
+      );
+    } on AiException catch (e) {
+      if (_isUnsupportedToolsError(e.message)) {
+        final noted = _addWebSearchNote(messages);
+        return stream(
+          model: model,
+          messages: noted,
+          temperature: temperature,
+          maxTokens: maxTokens,
+          jsonMode: jsonMode,
+          timeout: timeout,
+          shouldStop: shouldStop,
+          onText: onText,
+          onReasoning: onReasoning,
+          onUsage: onUsage,
+          webSearch: false,
+          tools: null,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  bool _isUnsupportedToolsError(String message) {
+    final lower = message.toLowerCase();
+    return lower.contains('tool') ||
+        lower.contains('function') ||
+        lower.contains('not supported') ||
+        lower.contains('unknown field');
+  }
+
+  List<AiMessage> _addWebSearchNote(List<AiMessage> messages) {
+    final note = 'Note: web search is unavailable for this endpoint, so answer '
+        'from your own knowledge and state any uncertainty.';
+    final out = List<AiMessage>.from(messages);
+    // Append note to the last user message if possible, else add a system note.
+    for (var i = out.length - 1; i >= 0; i--) {
+      if (out[i].role == 'user') {
+        out[i] = AiMessage('user', '${out[i].content}\n\n$note');
+        return out;
+      }
+    }
+    out.insert(0, AiMessage('system', note));
+    return out;
   }
 
   void close() => _http.close();
