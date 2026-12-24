@@ -1,1 +1,1 @@
-import 'models.dart';
+IMPORT_CAPS_DATA_PLACEHOLDER
