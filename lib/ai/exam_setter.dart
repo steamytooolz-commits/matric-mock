@@ -3,6 +3,7 @@ import '../data/models.dart';
 import '../data/paper_validator.dart';
 import '../data/settings.dart';
 import 'ai_client.dart';
+import 'web_search.dart';
 import 'prompts.dart';
 import 'thinking.dart';
 
@@ -199,6 +200,9 @@ class ExamSetterService {
           onReasoning: t?.pushReasoning,
           onUsage: (prompt, completion) => t?.addUsage(prompt: prompt, completion: completion),
           onRetry: (attempt, reason) => t?.noteRetry(reason),
+          webSearch: _settings.webSearchEnabled,
+          webSearchClient: webSearchClientFor(_settings.webSearchProvider.name),
+          onWebSearch: t?.noteWebSearch,
         );
       } on AiException catch (e) {
         t?.noteRepair('Repair pass $attempts could not finish: ${e.message}');
@@ -294,6 +298,9 @@ class ExamSetterService {
           onReasoning: t?.pushReasoning,
           onUsage: (prompt, completion) => t?.addUsage(prompt: prompt, completion: completion),
           onRetry: (attempt, reason) => t?.noteRetry(reason),
+          webSearch: _settings.webSearchEnabled,
+          webSearchClient: webSearchClientFor(_settings.webSearchProvider.name),
+          onWebSearch: t?.noteWebSearch,
         );
       } on AiException catch (e) {
         t?.noteRepair('Section request failed: ${e.message}');
@@ -303,8 +310,12 @@ class ExamSetterService {
       _lastRawText = raw.text.isNotEmpty ? raw.text : raw.reasoning;
 
       var parsed = _parseSectionsFromResult(raw, subject, spec, sectionSpec, sectionIndex, difficulty, year, session);
-      if (parsed.isNotEmpty) {
+      var formatErrors = parsed.isEmpty ? const <String>[] : _formatErrors(parsed, subject, spec);
+      if (parsed.isNotEmpty && formatErrors.isEmpty) {
         return parsed;
+      }
+      if (formatErrors.isNotEmpty) {
+        t?.noteRepair('Banned question type or format: ${formatErrors.join('; ')}');
       }
 
       // Repair pass for unreadable JSON.
@@ -321,11 +332,17 @@ class ExamSetterService {
             AiMessage('assistant', (raw.text.isNotEmpty ? raw.text : raw.reasoning).length > 60000
                 ? (raw.text.isNotEmpty ? raw.text : raw.reasoning).substring(0, 60000)
                 : (raw.text.isNotEmpty ? raw.text : raw.reasoning)),
-            const AiMessage(
+            AiMessage(
               'user',
-              'Your previous answer could not be read as JSON. Return the COMPLETE '
-                  'section as one JSON object only. No reasoning, no markdown '
-                  'fences, no prose. Keep the mark total exact.',
+              formatErrors.isEmpty
+                  ? 'Your previous answer could not be read as JSON. Return the COMPLETE '
+                      'section as one JSON object only. No reasoning, no markdown '
+                      'fences, no prose. Keep the mark total exact.'
+                  : 'Your previous answer used question types or formats that are not '
+                      'allowed for this paper. Fix these exact errors:\n- ${formatErrors.join('\n- ')}\n'
+                      'Return the COMPLETE section as one JSON object only, using only '
+                      'allowed question types and formats. No reasoning, no markdown '
+                      'fences, no prose. Keep the mark total exact.',
             ),
           ],
           temperature: 0.2,
@@ -337,6 +354,9 @@ class ExamSetterService {
           onReasoning: t?.pushReasoning,
           onUsage: (prompt, completion) => t?.addUsage(prompt: prompt, completion: completion),
           onRetry: (attempt, reason) => t?.noteRetry(reason),
+          webSearch: _settings.webSearchEnabled,
+          webSearchClient: webSearchClientFor(_settings.webSearchProvider.name),
+          onWebSearch: t?.noteWebSearch,
         );
         _lastRawText = repair.text.isNotEmpty ? repair.text : repair.reasoning;
         parsed = _parseSectionsFromResult(repair, subject, spec, sectionSpec, sectionIndex, difficulty, year, session);
@@ -471,6 +491,27 @@ class ExamSetterService {
       finishedSections: described.finished,
       missingSections: described.missing,
     );
+  }
+
+  List<String> _formatErrors(List<PaperSection> sections, SubjectSpec subject, PaperSpec spec) {
+    final rules = CapsData.paperFormatRules(subject.id, spec.number);
+    if (rules == null) return const [];
+    final errors = <String>[];
+    for (final section in sections) {
+      for (final q in section.questions) {
+        if (rules.bannedTypes.contains(q.type) ||
+            (rules.allowedTypes.isNotEmpty && !rules.allowedTypes.contains(q.type))) {
+          errors.add('Question ${q.number} uses ${questionTypeLabel(q.type)}, which is not allowed for this paper.');
+        }
+        if (rules.bannedFormats.contains('table') && q.table != null && q.table!.isNotEmpty) {
+          errors.add('Question ${q.number} uses a table, which is not allowed for this paper.');
+        }
+        if (rules.bannedFormats.contains('matching') && q.prompt.toLowerCase().contains('match')) {
+          errors.add('Question ${q.number} uses matching columns, which is not allowed for this paper.');
+        }
+      }
+    }
+    return errors;
   }
 
   String _sectionPrompt(
