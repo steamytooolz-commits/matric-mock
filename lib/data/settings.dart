@@ -36,6 +36,27 @@ Strictness strictnessFrom(String? value) {
   }
 }
 
+/// Web search providers available to the AI roles.
+enum WebSearchProvider { duckduckgo, wikipedia }
+
+WebSearchProvider webSearchProviderFrom(String? value) {
+  switch ((value ?? '').toLowerCase()) {
+    case 'wikipedia':
+      return WebSearchProvider.wikipedia;
+    default:
+      return WebSearchProvider.duckduckgo;
+  }
+}
+
+String webSearchProviderName(WebSearchProvider value) {
+  switch (value) {
+    case WebSearchProvider.wikipedia:
+      return 'wikipedia';
+    case WebSearchProvider.duckduckgo:
+      return 'duckduckgo';
+  }
+}
+
 class ProctorSettings {
   ProctorSettings({
     this.strictness = Strictness.standard,
@@ -154,6 +175,8 @@ class AppSettings {
     this.autoReview = true,
     this.autoMark = false,
     this.aiBudgetMinutes = kAiBudgetDefaultMinutes,
+    this.webSearchEnabled = false,
+    this.webSearchProvider = WebSearchProvider.duckduckgo,
     ProctorSettings? proctoring,
   }) : proctoring = proctoring ?? ProctorSettings();
 
@@ -173,6 +196,8 @@ class AppSettings {
   bool autoReview;
   bool autoMark;
   int aiBudgetMinutes;
+  bool webSearchEnabled;
+  WebSearchProvider webSearchProvider;
   ProctorSettings proctoring;
 
   bool get aiReady =>
@@ -200,6 +225,8 @@ class AppSettings {
         autoReview: autoReview,
         autoMark: autoMark,
         aiBudgetMinutes: aiBudgetMinutes,
+        webSearchEnabled: webSearchEnabled,
+        webSearchProvider: webSearchProvider,
         proctoring: proctoring.copy(),
       );
 
@@ -221,6 +248,8 @@ class AppSettings {
         'autoMark': autoMark,
         'aiBudgetMinutes': aiBudgetMinutes,
         'aiBudgetVersion': _aiBudgetVersion,
+        'webSearchEnabled': webSearchEnabled,
+        'webSearchProvider': webSearchProviderName(webSearchProvider),
         'proctoring': proctoring.toJson(),
       };
 
@@ -253,6 +282,8 @@ class AppSettings {
         autoReview: map['autoReview'] is bool ? map['autoReview'] as bool : true,
         autoMark: map['autoMark'] == true,
         aiBudgetMinutes: budgetMinutes,
+        webSearchEnabled: map['webSearchEnabled'] == true,
+        webSearchProvider: webSearchProviderFrom(map['webSearchProvider']?.toString()),
         proctoring: map['proctoring'] is Map
             ? ProctorSettings.fromJson((map['proctoring'] as Map).cast<String, dynamic>())
             : null,
