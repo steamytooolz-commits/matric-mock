@@ -1,0 +1,640 @@
+import 'models.dart';
+import 'sample_papers_b.dart';
+
+/// Built-in sample papers. They work with no AI key and use the official CAPS
+/// mark totals and durations.
+List<Paper> buildSamplePapers() => [
+      englishPaper1(),
+      mathsLitPaper1(),
+      tourismPaper1(),
+      consumerStudiesPaper1(),
+    ];
+
+int _now() => DateTime.now().millisecondsSinceEpoch;
+
+Paper englishPaper1() {
+  const passage = '''THE 4:45 LIGHT
+
+[1] The alarm sounds at four, but Nomsa is already awake. She lies still for a moment, listening to the hush of Khayelitsha before the taxis start their growling. On the wall above her bed, a hand-drawn calendar counts down: forty-one days until the first Matric paper.
+
+[2] By half past four she is at the rank. The morning is cold enough to make her breath visible, and she folds her arms into her blazer while she waits. Around her, the rank is a small city of its own: vendors balancing crates of bananas, a man calling out destinations as if he were singing, the smell of boerewors from a corner stall where the gas burner hisses like a small, impatient animal.
+
+[3] The taxi fills quickly. A woman in a nurse's uniform falls asleep within seconds, her head bobbing gently against the window. Next to Nomsa, a boy in her grade flips through a chemistry textbook with the furious concentration of someone hoping that the pages will do the remembering for him. Nobody speaks much. The engine hums; the taxi slips onto the highway and the city opens up ahead, orange under the streetlights.
+
+[4] Nomsa opens her English folder. Her teacher, Mrs Dlamini, once said that a poem is a way of paying attention. Nomsa did not understand this at the time; she thought poems were puzzles designed to make learners feel foolish. Now, with the lights of the highway sliding past, she reads the same lines and feels them land squarely in her chest. She underlines "light" twice.
+
+[5] The study programme starts at half past five in a borrowed classroom that still smells of chalk from the week before. There are eleven learners, two heaters and a kettle that works if you hit it with the palm of your hand. Their tutor, a student teacher from the university, arrives with a stack of past papers that she has cut up and stapled into booklets. "The exam does not care how tired you are," she says, smiling. "It only asks what you know."
+
+[6] For two hours they work through questions, arguing over a summary, laughing at Nomsa's mock summary that ends up longer than the original text. The heater coughs and dies. Nobody gets up.
+
+[7] When the sun finally comes up, the classroom window turns into a sheet of gold. Nomsa thinks of the calendar on her wall, and of the forty-one squares that will soon be crossed out one by one. She has no idea what the future holds. But she knows this: the light arrives every morning, at exactly the same time, whether or not anyone has the courage to travel towards it.''';
+
+  const summaryText = '''Every year South African schools send thousands of tonnes of waste to landfill sites. Much of it is single-use packaging from tuckshops: chip packets, cool-drink bottles, straws and cling-wrapped sandwiches. Learners buy these snacks because they are cheap and quick, and because the tuckshop is right there on the school grounds.
+
+The problem is not only the packaging itself. Most schools have no separate bins for recyclable material, so plastic and food waste are thrown together. In addition, few learners have been taught how to sort waste, and many believe that one bottle makes no difference. Eco-friendly alternatives such as paper straws and reusable containers cost more, which makes tuckshop owners unwilling to change.
+
+There are solutions. A tuckshop committee can agree to stock reusable water bottles and fruit instead of wrapped sweets. Schools can place clearly marked recycling bins near every block and ask the geography or life sciences department to run a short waste-awareness campaign each term. Finally, a school can start a small recycling collection run with a local buyer, which turns waste into income for the school fund.''';
+
+  const languageContext = '''Read the following sentences and answer the questions that follow.
+
+A. Mrs Dlamini said, "A poem is a way of paying attention."
+B. The tutor handed out the past papers.
+C. Although the heater coughed and died, nobody got up.
+D. The stack of past papers were on the desk.
+E. Nomsa was tired. She kept working.
+F. the tutor said the exam does not care how tired you are
+G. The city opens up ahead, orange under the streetlights.
+H. "You are between jobs," the manager said gently.
+I. The tutor spoke ____ (calm) to the class.
+J. The nurse said that she was tired.
+K. Text message: "hey gals dnt 4get 2 bring ur past pprs 2moro k? thx"
+L. She told her mother that she was tired.''';
+
+  return Paper(
+    id: 'sample-english-p1',
+    subjectId: 'english',
+    paperNumber: 1,
+    title: 'English Home Language Paper 1: Language in Context (Sample)',
+    year: 2025,
+    session: 'November',
+    difficulty: 'Standard',
+    durationMinutes: 120,
+    totalMarks: 70,
+    isSample: true,
+    status: 'approved',
+    createdAtMs: _now(),
+    sections: [
+      PaperSection(
+        id: 'ehl1-a',
+        title: 'Section A: Comprehension',
+        instructions: 'Read the passage below and answer all the questions. '
+            'Answer in full sentences unless the question says otherwise.\n\n$passage',
+        questions: [
+          QuestionItem(
+            id: 'ehl1-1',
+            number: '1.1',
+            prompt: 'Refer to paragraph 1. Explain why the writer describes the taxis as "growling".',
+            marks: 2,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'The taxis are noisy and rough-sounding like an animal.',
+              rubric: [
+                'It is a personification / metaphor comparing the taxis to an animal (1)',
+                'It suggests noise and roughness early in the morning / creates an uneasy atmosphere (1)',
+              ],
+              cognitiveLevel: 'Comprehension',
+              topic: 'Comprehension',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-2',
+            number: '1.2',
+            prompt: 'Refer to paragraph 2. What impression of the taxi rank does the writer create? '
+                'Substantiate your answer with TWO details from the paragraph.',
+            marks: 3,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'The rank is busy, lively and full of activity; it feels like a community in itself.',
+              rubric: [
+                'Impression: busy / lively / crowded / self-contained (1)',
+                'Any one detail from the list of vendors, the calling man, the boerewors smell / burner (1)',
+                'A second detail or the phrase "small city of its own" (1)',
+              ],
+              cognitiveLevel: 'Analysis',
+              topic: 'Comprehension',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-3',
+            number: '1.3',
+            prompt: 'Refer to paragraph 3. Explain what the writer means by "the furious concentration '
+                'of someone hoping that the pages will do the remembering for him".',
+            marks: 3,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'The boy is reading very hard and urgently because he is worried that he does '
+                  'not know the work and hopes the book will save him.',
+              rubric: [
+                'He is studying with extreme effort / panic (1)',
+                'He is anxious about the exam and under-prepared (1)',
+                'The image suggests he hopes to absorb the content without having to understand it (1)',
+              ],
+              cognitiveLevel: 'Inference',
+              topic: 'Comprehension',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-4',
+            number: '1.4',
+            prompt: 'Refer to paragraph 4. How does the image "feels them land squarely in her chest" '
+                'affect the meaning of the sentence?',
+            marks: 3,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'It shows that the poem now affects her physically and emotionally.',
+              rubric: [
+                'Shows the poem has a strong emotional impact (1)',
+                'It is physical ("chest") which makes the feeling concrete (1)',
+                'It suggests she now understands / the meaning is direct and personal (1)',
+              ],
+              cognitiveLevel: 'Analysis',
+              topic: 'Comprehension',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-5',
+            number: '1.5',
+            prompt: 'Identify the tone of paragraph 7. Quote ONE word or phrase to support your answer.',
+            marks: 3,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'Hopeful / reflective / determined.',
+              rubric: [
+                'Correct tone: hopeful / reflective / determined (1)',
+                'Suitable quote: "sheet of gold" / "light arrives every morning" / "courage to travel towards it" (1)',
+                'Explanation of how the quote links to the tone (1)',
+              ],
+              cognitiveLevel: 'Evaluation',
+              topic: 'Comprehension',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-6',
+            number: '1.6',
+            prompt: 'Discuss the significance of the title "The 4:45 Light" in the context of the whole passage.',
+            marks: 4,
+            type: QuestionType.structured,
+            memo: MemoItem(
+              answer: 'The title refers to the early morning when Nomsa travels and to the light of dawn '
+                  'that symbolises hope, opportunity and the new day.',
+              rubric: [
+                'Literal meaning: the early morning taxi trip, the light before sunrise / sunrise (1)',
+                'Figurative meaning: light = hope, education, a better future (1)',
+                'Links to the ending: light arrives every morning for those who travel towards it (1)',
+                'Links to Nomsa\'s attitude and the title as a theme of persistence (1)',
+              ],
+              cognitiveLevel: 'Evaluation',
+              topic: 'Comprehension',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-7',
+            number: '1.7',
+            prompt: 'Refer to paragraph 2. Identify ONE figure of speech and explain its effectiveness.',
+            marks: 4,
+            type: QuestionType.structured,
+            memo: MemoItem(
+              answer: 'Simile, personification or metaphor, for example "the gas burner hisses like a small, '
+                  'impatient animal".',
+              rubric: [
+                'Correct identification of the figure of speech, e.g. simile (1)',
+                'Correct quote (1)',
+                'Explains what is compared and the sound/feeling it creates (1)',
+                'Comment on effectiveness: brings the rank to life / appeals to hearing (1)',
+              ],
+              cognitiveLevel: 'Analysis',
+              topic: 'Comprehension',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-8',
+            number: '1.8',
+            prompt: 'Give a synonym for each word as it is used in the passage.\n'
+                '(a) "hush" (paragraph 1)\n(b) "furious" (paragraph 3)',
+            marks: 2,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: '(a) quiet / silence / stillness. (b) intense / frantic / desperate.',
+              rubric: [
+                '(a) quiet / silence / calm / stillness (1)',
+                '(b) intense / extreme / frantic / fierce (not "angry") (1)',
+              ],
+              cognitiveLevel: 'Knowledge',
+              topic: 'Comprehension',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-9',
+            number: '1.9',
+            prompt: 'What can the reader infer about the tutor from paragraph 5? Give TWO points.',
+            marks: 3,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'She is dedicated and practical, and she believes in hard work and preparation.',
+              rubric: [
+                'She is dedicated / prepared / caring (1)',
+                'She gives up her time to help learners before school (1)',
+                'She is firm and realistic about the exam, but kind ("smiling") (1)',
+              ],
+              cognitiveLevel: 'Inference',
+              topic: 'Comprehension',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-10',
+            number: '1.10',
+            prompt: 'Explain how the contrast between paragraph 3 and paragraph 7 supports the theme of the passage.',
+            marks: 3,
+            type: QuestionType.structured,
+            memo: MemoItem(
+              answer: 'The dark, sleepy taxi trip changes into the golden classroom morning, showing that '
+                  'effort during a difficult journey leads to hope.',
+              rubric: [
+                'Paragraph 3: dark / cold / tired / silent (1)',
+                'Paragraph 7: golden / bright / hopeful (1)',
+                'Links to theme: persistence and sacrifice lead to hope, opportunity and a better future (1)',
+              ],
+              cognitiveLevel: 'Evaluation',
+              topic: 'Comprehension',
+            ),
+          ),
+        ],
+      ),
+      PaperSection(
+        id: 'ehl1-b',
+        title: 'Section B: Summary',
+        instructions: 'Read the text below and summarise it in your own words.\n\n$summaryText',
+        questions: [
+          QuestionItem(
+            id: 'ehl1-11',
+            number: '2.1',
+            prompt: 'Summarise, in SEVEN points, the problems caused by single-use packaging at schools '
+                'and the solutions that the writer suggests. Use your own words as far as possible. '
+                'Write your answer in ONE paragraph of about 90-110 words.',
+            marks: 10,
+            type: QuestionType.structured,
+            memo: MemoItem(
+              answer: 'Problems: (1) schools dump thousands of tonnes of waste (2) most waste is '
+                  'single-use tuckshop packaging (3) learners buy it because it is cheap and fast '
+                  '(4) schools lack separate recycling bins (5) learners are not taught to sort waste / '
+                  'think one bottle does not matter (6) eco-friendly choices cost more, so owners resist. '
+                  'Solutions: (7) tuckshop committee stocks reusable bottles and fruit, (8) marked recycling '
+                  'bins and a termly awareness campaign, (9) recycling collection run that raises school funds. '
+                  'Any SEVEN.',
+              rubric: [
+                '7 points, 1 mark each: any seven of the points listed (7)',
+                'Own words / paraphrase, not copied (2)',
+                'One paragraph of 90-110 words, correct language (1)',
+              ],
+              cognitiveLevel: 'Comprehension',
+              topic: 'Summary',
+            ),
+          ),
+        ],
+      ),
+      PaperSection(
+        id: 'ehl1-c',
+        title: 'Section C: Language structures and conventions',
+        instructions: languageContext,
+        questions: [
+          QuestionItem(
+            id: 'ehl1-12',
+            number: '3.1',
+            prompt: 'Rewrite sentence A in reported (indirect) speech. Begin: Mrs Dlamini said that...',
+            marks: 3,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'Mrs Dlamini said that a poem was a way of paying attention.',
+              rubric: [
+                'Correct opening: "Mrs Dlamini said that..." (1)',
+                'Pronoun/tense change: "a poem" kept, "is" becomes "was" (1)',
+                'Full sentence, correct punctuation (1)',
+              ],
+              cognitiveLevel: 'Application',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-13',
+            number: '3.2',
+            prompt: 'Rewrite sentence B in the passive voice.',
+            marks: 2,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'The past papers were handed out by the tutor.',
+              rubric: [
+                'The past papers were handed out (1)',
+                'by the tutor (1)',
+              ],
+              cognitiveLevel: 'Application',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-14',
+            number: '3.3',
+            prompt: 'Name the type of sentence in sentence C and give ONE reason for your answer.',
+            marks: 2,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'Complex sentence.',
+              rubric: [
+                'Complex (1)',
+                'Reason: it has a subordinate clause ("Although the heater coughed and died") '
+                    'and an independent clause (1)',
+              ],
+              cognitiveLevel: 'Knowledge',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-15',
+            number: '3.4',
+            prompt: 'Sentence D contains an error in concord. Rewrite the sentence correctly.',
+            marks: 2,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'The stack of past papers was on the desk.',
+              rubric: [
+                '"was" instead of "were" (1)',
+                'Correctly written full sentence (1)',
+              ],
+              cognitiveLevel: 'Application',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-16',
+            number: '3.5',
+            prompt: 'Combine sentences E into ONE complex sentence.',
+            marks: 2,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'Although Nomsa was tired, she kept working. / Nomsa kept working although she was tired.',
+              rubric: [
+                'Correct conjunction such as "although" / "even though" / "but" (1)',
+                'Correct complex sentence structure and punctuation (1)',
+              ],
+              cognitiveLevel: 'Application',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-17',
+            number: '3.6',
+            prompt: 'Punctuate sentence F correctly.',
+            marks: 3,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'The tutor said, "The exam does not care how tired you are."',
+              rubric: [
+                'Capital letter at the start of the reported clause (1)',
+                'Comma before the opening quotation mark (1)',
+                'Correct quotation marks and full stop (1)',
+              ],
+              cognitiveLevel: 'Application',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-18',
+            number: '3.7',
+            prompt: 'Identify the figure of speech in sentence G and explain its effect.',
+            marks: 3,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'Personification / metaphor: the city opens up, suggesting possibility.',
+              rubric: [
+                'Personification or metaphor (1)',
+                'The city is given the human action of "opening up" (1)',
+                'Effect: the city seems full of opportunity and promise (1)',
+              ],
+              cognitiveLevel: 'Analysis',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-19',
+            number: '3.8',
+            prompt: 'In sentence H, the manager uses a euphemism. Define "euphemism" and give the '
+                'euphemism used in the sentence.',
+            marks: 2,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'A euphemism is a mild word or phrase used instead of a harsh or blunt one; '
+                  '"between jobs" is the euphemism for "unemployed".',
+              rubric: [
+                'Definition of euphemism (1)',
+                'Identifies "between jobs" as the euphemism (1)',
+              ],
+              cognitiveLevel: 'Knowledge',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-20',
+            number: '3.9',
+            prompt: 'Give the correct form of the word in brackets in sentence I.',
+            marks: 2,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'calmly (adverb modifies "spoke").',
+              rubric: ['"calmly" (2).'],
+              cognitiveLevel: 'Application',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-21',
+            number: '3.10',
+            prompt: 'Rewrite sentence J in direct speech.',
+            marks: 3,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'The nurse said, "I am tired."',
+              rubric: [
+                'Quote marks and colon/comma correctly placed (1)',
+                '"I am tired" / "I am exhausted" (1)',
+                'Capital letter, full stop inside the quotation marks (1)',
+              ],
+              cognitiveLevel: 'Application',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-22',
+            number: '3.11',
+            prompt: 'Study the text message in sentence K.\n(a) Rewrite it in formal Standard English (2)'
+                '\n(b) Name the register used in the original message (1)'
+                '\n(c) Give ONE reason why learners should avoid this register in formal writing (1)',
+            marks: 4,
+            type: QuestionType.structured,
+            memo: MemoItem(
+              answer: '(a) Hey girls, do not forget to bring your past papers tomorrow, okay? Thank you.'
+                  '\n(b) Informal / colloquial / SMS language.'
+                  '\n(c) It uses abbreviations and slang that are not accepted in formal writing and '
+                  'can create confusion for the reader.',
+              rubric: [
+                '(a) "do not forget" expanded (1); "bring your past papers tomorrow" and "okay" spelled out (1)',
+                '(b) Informal / SMS / colloquial register (1)',
+                '(c) Any valid reason: inappropriate for formal audience / unclear / abbreviations are not standard (1)',
+              ],
+              cognitiveLevel: 'Evaluation',
+              topic: 'Language structures',
+            ),
+          ),
+          QuestionItem(
+            id: 'ehl1-23',
+            number: '3.12',
+            prompt: 'Sentence L is ambiguous. Explain the two possible meanings.',
+            marks: 2,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'It is unclear whether the mother or the daughter is tired ("she" could refer to either).',
+              rubric: [
+                'Meaning 1: the mother is tired (1)',
+                'Meaning 2: the daughter is tired (1)',
+              ],
+              cognitiveLevel: 'Analysis',
+              topic: 'Language structures',
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+Paper mathsLitPaper1() {
+  const payslipContext = '''Thabo works as a warehouse supervisor. His monthly payslip for February shows:
+
+Gross salary: R18 500,00
+PAYE: R1 845,00
+UIF: 1% of gross salary
+Pension: 7,5% of gross salary
+Medical aid: R1 250,00
+
+His monthly budget for the same month:
+
+| Item | Amount |
+| Rent | R4 500 |
+| Groceries | R3 200 |
+| Transport | R1 500 |
+| Electricity | R750 |
+| Airtime | R350 |
+| Toiletries | R400 |
+| Savings | R1 500 |''';
+
+  const scoresText = 'The percentages of 15 learners in a Mathematical Literacy test are: '
+      '62; 45; 78; 88; 55; 71; 63; 90; 48; 75; 82; 59; 67; 71; 80.';
+
+  const financeContext = '''Thandi wants to buy a smartphone with a cash price of R14 999.
+Option A (cash): pay the full price now.
+Option B (hire purchase): 15% deposit, and the balance is financed over 24 months at 12% simple interest per year.
+
+She also has R5 000 to invest at 7,5% per year, compounded annually, for 3 years.
+At the school fete there are 250 raffle tickets. Thandi buys 5 tickets.
+The cellphone shop gives scratch cards: 20 cards in total, 3 say "Free airtime",
+7 say "Discount" and 10 say "Try again".''';
+
+  return Paper(
+    id: 'sample-maths-lit-p1',
+    subjectId: 'maths_lit',
+    paperNumber: 1,
+    title: 'Mathematical Literacy Paper 1: Finance, Data and Probability (Sample)',
+    year: 2025,
+    session: 'November',
+    difficulty: 'Standard',
+    durationMinutes: 180,
+    totalMarks: 150,
+    isSample: true,
+    status: 'approved',
+    createdAtMs: _now(),
+    sections: [
+      PaperSection(
+        id: 'mlit1-q1',
+        title: 'Question 1: Short contexts (Level 1)',
+        instructions: 'Answer all questions. Show all calculations. Round money to two decimal places.',
+        questions: [
+          QuestionItem(
+            id: 'mlit1-1',
+            number: '1.1',
+            prompt: 'A tablet is advertised at R2 875 including 15% VAT. Calculate the VAT amount.',
+            marks: 5,
+            type: QuestionType.shortAnswer,
+            table: [
+              ['Item', 'Price (VAT incl.)'],
+              ['Tablet', 'R2 875,00'],
+              ['VAT rate', '15%'],
+            ],
+            memo: MemoItem(
+              answer: 'VAT = R2 875 x 15/115 = R375,00.',
+              rubric: [
+                'VAT fraction 15/115 or 115% = R2 875 (2)',
+                'VAT = 2 875 x 15 / 115 (1)',
+                'Answer R375,00 (2)',
+              ],
+              cognitiveLevel: 'Knowledge',
+              topic: 'Financial documents',
+            ),
+          ),
+          QuestionItem(
+            id: 'mlit1-2',
+            number: '1.2',
+            prompt: 'School fees increased from R1 200 to R1 314 per month. Calculate the percentage increase.',
+            marks: 5,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'Increase = R114. Percentage increase = 114/1 200 x 100 = 9,5%.',
+              rubric: [
+                'Increase = 1 314 - 1 200 = R114 (2)',
+                'Percentage = 114 / 1 200 x 100 (1)',
+                'Answer 9,5% (2)',
+              ],
+              cognitiveLevel: 'Application',
+              topic: 'Income and expenditure',
+            ),
+          ),
+          QuestionItem(
+            id: 'mlit1-3',
+            number: '1.3',
+            prompt: 'A bag has 5 red, 3 blue and 2 green sweets. One sweet is taken at random. '
+                'Calculate the probability that it is blue. Write your answer as a fraction and as a percentage.',
+            marks: 5,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'P(blue) = 3/10 = 0,3 = 30%.',
+              rubric: [
+                'Total sweets = 10 (1)',
+                'Fraction 3/10 (2)',
+                'Percentage 30% (2)',
+              ],
+              cognitiveLevel: 'Knowledge',
+              topic: 'Probability',
+            ),
+          ),
+          QuestionItem(
+            id: 'mlit1-4',
+            number: '1.4',
+            prompt: 'A bank account has a balance of R4 250,00. A debit of R1 180,00 and a credit of '
+                'R900,00 are processed. Calculate the new balance.',
+            marks: 5,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: 'R4 250 - R1 180 + R900 = R3 970,00.',
+              rubric: [
+                'Subtract debit: 4 250 - 1 180 = 3 070 (2)',
+                'Add credit: 3 070 + 900 (1)',
+                'Answer R3 970,00 (2)',
+              ],
+              cognitiveLevel: 'Knowledge',
+              topic: 'Financial documents',
+            ),
+          ),
+          QuestionItem(
+            id: 'mlit1-5',
+            number: '1.5',
+            prompt: 'A 3 kg box of washing powder costs R89,97. A 2 kg box costs R64,99. '
+                'Which box is cheaper per kilogram? Show all calculations.',
+            marks: 5,
+            type: QuestionType.shortAnswer,
+            memo: MemoItem(
+              answer: '3 kg: R89,97 / 3 = R29,99 per kg. 2 kg: R64,99 / 2 = R32,50 per kg. The 3 kg box is cheaper.',
+              rubric: [
+                '3 kg: 89,97 / 3 = R29,99 (2)',
+                '2 kg: 64,99 / 2 = R32,50 (2)',
+                'Conclusion: the 3 kg box is cheaper per kg (1)',
+              ],
+              cognitiveLevel: 'Application',
+              topic: 'Income and expenditure',
+            ),
