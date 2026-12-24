@@ -488,14 +488,30 @@ class DashboardScreen extends ConsumerWidget {
                     '${AppUtils.formatDate(DateTime.fromMillisecondsSinceEpoch(attempt.startedAtMs))}',
                     style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary),
                   ),
+                  if (attempt.failedByProctor) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      'FAILED BY AI PROCTOR: ${attempt.proctor!.reasonLine}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 9.5,
+                          color: AppColors.danger,
+                          fontWeight: FontWeight.w600,
+                          height: 1.3),
+                    ),
+                  ],
                 ],
               ),
             ),
-            Text(score,
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: submitted ? accent : AppColors.warning)),
+            if (submitted && attempt.failedByProctor)
+              const Pill('FAILED BY PROCTOR', color: AppColors.danger)
+            else
+              Text(score,
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: submitted ? accent : AppColors.warning)),
           ],
         ),
       ),

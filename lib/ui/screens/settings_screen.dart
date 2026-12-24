@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ai/ai_client.dart';
 import '../../core/theme.dart';
+import '../../data/models.dart';
 import '../../data/settings.dart';
 import '../../services/integrity_engine.dart';
 import '../../state/providers.dart';
@@ -25,6 +26,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late final TextEditingController _reviewer;
   late final TextEditingController _live;
   late final TextEditingController _marker;
+  late final TextEditingController _proctor;
   List<String> _models = [];
   bool _loadingModels = false;
   bool _saving = false;
@@ -40,6 +42,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _reviewer = TextEditingController(text: s.reviewerModel);
     _live = TextEditingController(text: s.liveModel);
     _marker = TextEditingController(text: s.markerModel);
+    _proctor = TextEditingController(text: s.proctorModel);
     _models = List<String>.from(s.aiModels);
   }
 
@@ -52,6 +55,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _reviewer.dispose();
     _live.dispose();
     _marker.dispose();
+    _proctor.dispose();
     super.dispose();
   }
 
@@ -66,6 +70,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         s.reviewerModel = _reviewer.text.trim();
         s.liveModel = _live.text.trim();
         s.markerModel = _marker.text.trim();
+        s.proctorModel = _proctor.text.trim();
         s.aiModels = List<String>.from(_models);
       });
       if (mounted) showSnack(context, 'Settings saved.');
@@ -223,6 +228,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 _modelField('Live Exam Moderator model (cheap)', _live, _models),
                 const SizedBox(height: 10),
                 _modelField('AI Marker model', _marker, _models),
+                const SizedBox(height: 10),
+                _modelField('AI Proctor model', _proctor, _models),
                 const SizedBox(height: 6),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -287,6 +294,44 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   'Relaxed adds 70% risk, standard 100% and strict 140%. '
                   'Warnings start at 30 and 60 risk points.',
                   style: const TextStyle(
+                      fontSize: 10.5, color: AppColors.textSecondary, height: 1.4),
+                ),
+                const Divider(height: 22),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: settings.proctoring.aiProctorEnabled,
+                  onChanged: (v) =>
+                      controller.update((s) => s.proctoring.aiProctorEnabled = v),
+                  title: const Text('AI proctor after each paper',
+                      style: TextStyle(fontSize: 13)),
+                  subtitle: const Text(
+                      'Sends the full session log, answers and score to the AI proctor. '
+                      'The proctor can fail a student who passed.',
+                      style: TextStyle(fontSize: 10.5, color: AppColors.textSecondary)),
+                ),
+                const SizedBox(height: 6),
+                const Text('AI proctor strictness (evidence needed to fail)',
+                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                const SizedBox(height: 6),
+                SegmentedButton<ProctorAiStrictness>(
+                  segments: const [
+                    ButtonSegment(
+                        value: ProctorAiStrictness.lenient, label: Text('Lenient')),
+                    ButtonSegment(
+                        value: ProctorAiStrictness.normal, label: Text('Normal')),
+                    ButtonSegment(
+                        value: ProctorAiStrictness.strict, label: Text('Strict')),
+                  ],
+                  selected: {settings.proctoring.aiProctorStrictness},
+                  onSelectionChanged: (values) => controller.update(
+                      (s) => s.proctoring.aiProctorStrictness = values.first),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Lenient fails only on strong, clear evidence. Normal fails on a clear '
+                  'cheating pattern or one strong signal. Strict fails on any credible '
+                  'cheating signal. A proctor fail cannot be overridden by the score.',
+                  style: TextStyle(
                       fontSize: 10.5, color: AppColors.textSecondary, height: 1.4),
                 ),
                 const Divider(height: 22),

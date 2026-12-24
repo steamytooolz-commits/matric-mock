@@ -3,8 +3,11 @@ import '../data/models.dart';
 import '../data/paper_validator.dart';
 import '../data/settings.dart';
 import 'ai_client.dart';
+import 'prompts.dart';
 import 'thinking.dart';
 
+/// What one setter run produced. [complete] says whether the whole paper
+/// arrived and passed the local checks.
 class SetterOutcome {
   const SetterOutcome({
     required this.paper,
@@ -21,6 +24,13 @@ class SetterOutcome {
   final List<String> missingSections;
 }
 
+/// Generates a full CAPS-shaped paper as structured JSON, then validates it
+/// before anything is saved.
+///
+/// The run works to the tracker's time budget. The paper is written one section
+/// at a time so that a single long answer cannot run out of output space. When
+/// a section is cut off by the output limit it is retried before the next
+/// section is started.
 class ExamSetterService {
   ExamSetterService(this._client, this._settings);
 
@@ -84,6 +94,8 @@ class ExamSetterService {
       index += got.length;
     }
 
+    // If the budget ran out while the first section was streaming, keep the
+    // complete sections that did arrive instead of throwing them away.
     if (sections.isEmpty && (t?.expired ?? false) && _lastRawText.trim().isNotEmpty) {
       final salvaged = PartialPaperSalvage.build(
         text: _lastRawText,
@@ -167,16 +179,11 @@ class ExamSetterService {
         repair = await _client.stream(
           model: _settings.setterModel,
           messages: [
-            const AiMessage(
-              'system',
-              'You are a South African Department of Basic Education exam setter and '
-                  'moderator for Grade 12 CAPS. You fix papers exactly as asked. '
-                  'Answer with one JSON object only. Do not include reasoning, '
-                  'explanation or markdown fences.',
-            ),
+            AiMessage('system', ExamPrompts.setterSystemPrompt(subject, spec)),
             AiMessage(
               'user',
-              'Here is the current paper JSON:\n\n${paper.encode()}\n\n'
+              'Here is the COMPLETE current paper and memo text:\n\n'
+                  '${ExamPrompts.paperFullText(paper)}\n\n'
                   'It failed validation with these errors:\n- $errors\n\n'
                   'Return the COMPLETE corrected paper as one JSON object. Keep every '
                   'question, fix the mark totals so they total exactly ${spec.totalMarks}, '
@@ -256,14 +263,7 @@ class ExamSetterService {
   }) async {
     final t = tracker;
     final messages = <AiMessage>[
-      const AiMessage(
-        'system',
-        'You are a South African Department of Basic Education exam setter and '
-            'moderator for Grade 12 CAPS. You write accurate, original, fair '
-            'questions with complete marking guidelines. Answer with one JSON '
-            'object only. Do not include reasoning, explanation or markdown '
-            'fences.',
-      ),
+      AiMessage('system', ExamPrompts.setterSystemPrompt(subject, spec)),
       AiMessage('user', _sectionPrompt(subject, spec, sectionSpec, sectionIndex, difficulty, year, session, focusTopic)),
     ];
 
@@ -307,6 +307,7 @@ class ExamSetterService {
         return parsed;
       }
 
+      // Repair pass for unreadable JSON.
       if (t != null && t.expired) return const [];
       t?.countAttempt();
       t?.setStage(GenStage.fixing, note: 'Repair pass ${attempt + 1} of 2');
@@ -363,11 +364,13 @@ class ExamSetterService {
     final text = raw.text.isNotEmpty ? raw.text : raw.reasoning;
     if (text.trim().isEmpty) return const [];
 
+    // Single section object.
     try {
       final section = _parseSection(text, sectionSpec, sectionIndex);
       return [section];
     } catch (_) {}
 
+    // Whole paper object: accept any complete sections it carries.
     try {
       final json = PaperValidator.extractJson(text);
       final rawSections = json['sections'];
@@ -383,6 +386,7 @@ class ExamSetterService {
       }
     } catch (_) {}
 
+    // Salvage complete sections from a cut-off answer.
     if (raw.truncated || raw.finishReason == 'length') {
       final salvaged = PartialPaperSalvage.build(
         text: text,
@@ -479,59 +483,15 @@ class ExamSetterService {
     String session,
     String? focusTopic,
   ) {
-    final types = sectionSpec.types.join(', ');
-    final numberBase = sectionIndex + 1;
-    return '''
-Create ONLY Section ${sectionIndex + 1} of a Grade 12 ${subject.name} ${spec.title} paper
-for the $session ${year ?? DateTime.now().year} examinations.
-
-OFFICIAL CAPS STRUCTURE (whole paper):
-- Duration: ${spec.durationMinutes} minutes
-- Total: ${spec.totalMarks} marks
-- Sections: ${spec.sections.map((s) => '${s.title} = ${s.marks}').join('; ')}
-
-THIS SECTION ONLY:
-- Title: ${sectionSpec.title}
-- Marks for this section: ${sectionSpec.marks} (must total exactly ${sectionSpec.marks})
-- Guidance: ${sectionSpec.guidance}
-- Question types allowed: $types
-- Difficulty: $difficulty
-${focusTopic == null ? '' : '- Focus the contexts on: $focusTopic'}
-
-REQUIREMENTS:
-1. The questions in this section must add up to exactly ${sectionSpec.marks} marks.
-2. Use authentic South African contexts, names, places, prices and rand values.
-3. Spread cognitive levels across Knowledge, Comprehension, Application,
-   Analysis, Evaluation. Give each question a cognitiveLevel.
-4. Include a full marking guideline for EVERY question, with tick-mark rubrics.
-5. Multiple-choice questions need 4 options and a zero-based correctIndex.
-6. Number questions in the usual style ($numberBase.1, $numberBase.2, ...).
-7. Use tables for data-response questions where useful. Give source texts inside
-   the section instructions field.
-
-Return ONE JSON object with this exact shape:
-{
-  "title": "${sectionSpec.title}",
-  "instructions": "string, may include source text or data",
-  "questions": [
-    {
-      "number": "$numberBase.1",
-      "prompt": "string",
-      "marks": 2,
-      "type": "mcq | short | structured | essay | data",
-      "options": ["..."],
-      "correctIndex": 0,
-      "table": [["Header", "Header"], ["value", "value"]],
-      "timeGuideSeconds": 120,
-      "memo": {
-        "answer": "model answer",
-        "rubric": ["1 mark: ...", "1 mark: ..."],
-        "cognitiveLevel": "Knowledge | Comprehension | Application | Analysis | Evaluation",
-        "topic": "topic name"
-      }
-    }
-  ]
-}
-JSON only. No markdown fences, no reasoning text, no prose. Output the JSON object and nothing else.''';
+    return ExamPrompts.setterSectionPrompt(
+      subject: subject,
+      spec: spec,
+      sectionSpec: sectionSpec,
+      sectionIndex: sectionIndex,
+      difficulty: difficulty,
+      year: year,
+      session: session,
+      focusTopic: focusTopic,
+    );
   }
 }

@@ -359,10 +359,25 @@ class ProgressScreen extends ConsumerWidget {
                     style: const TextStyle(
                         fontSize: 9.5, color: AppColors.textSecondary),
                   ),
+                  if (attempt.failedByProctor) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'FAILED BY AI PROCTOR: ${attempt.proctor!.reasonLine}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 9.5,
+                          color: AppColors.danger,
+                          fontWeight: FontWeight.w600,
+                          height: 1.3),
+                    ),
+                  ],
                 ],
               ),
             ),
-            if (submitted)
+            if (submitted && attempt.failedByProctor)
+              const Pill('FAILED BY PROCTOR', color: AppColors.danger)
+            else if (submitted)
               Text('${attempt.percentage.toStringAsFixed(0)}%',
                   style: TextStyle(
                       fontSize: 12.5,

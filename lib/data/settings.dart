@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'database.dart';
+import 'models.dart';
 
 const int kAiBudgetDefaultMinutes = 23;
 const List<int> kAiBudgetOptions = [8, 15, 23, 45];
@@ -59,6 +60,8 @@ class ProctorSettings {
       'presence': false,
     },
     this.presenceConsent = false,
+    this.aiProctorEnabled = true,
+    this.aiProctorStrictness = ProctorAiStrictness.normal,
   });
 
   Strictness strictness;
@@ -67,6 +70,12 @@ class ProctorSettings {
   int autoSubmitThreshold;
   Map<String, bool> detectors;
   bool presenceConsent;
+
+  /// Run the AI proctor on every finished exam session.
+  bool aiProctorEnabled;
+
+  /// How much evidence the AI proctor needs before it fails a session.
+  ProctorAiStrictness aiProctorStrictness;
 
   bool enabled(String key) => detectors[key] ?? false;
 
@@ -88,6 +97,8 @@ class ProctorSettings {
         autoSubmitThreshold: autoSubmitThreshold,
         detectors: Map<String, bool>.from(detectors),
         presenceConsent: presenceConsent,
+        aiProctorEnabled: aiProctorEnabled,
+        aiProctorStrictness: aiProctorStrictness,
       );
 
   Map<String, dynamic> toJson() => {
@@ -97,6 +108,8 @@ class ProctorSettings {
         'autoSubmitThreshold': autoSubmitThreshold,
         'detectors': detectors,
         'presenceConsent': presenceConsent,
+        'aiProctorEnabled': aiProctorEnabled,
+        'aiProctorStrictness': aiProctorStrictness.name,
       };
 
   factory ProctorSettings.fromJson(Map<String, dynamic> map) {
@@ -115,6 +128,10 @@ class ProctorSettings {
           : 85,
       detectors: detectors,
       presenceConsent: map['presenceConsent'] == true,
+      aiProctorEnabled:
+          map['aiProctorEnabled'] is bool ? map['aiProctorEnabled'] as bool : true,
+      aiProctorStrictness:
+          proctorAiStrictnessFrom(map['aiProctorStrictness']?.toString()),
     );
   }
 }
@@ -130,6 +147,7 @@ class AppSettings {
     this.reviewerModel = 'gpt-4o-mini',
     this.liveModel = 'gpt-4o-mini',
     this.markerModel = 'gpt-4o-mini',
+    this.proctorModel = 'gpt-4o-mini',
     this.aiModels = const [],
     this.extraTimeMinutes = 0,
     this.aiMasterEnabled = false,
@@ -148,6 +166,7 @@ class AppSettings {
   String reviewerModel;
   String liveModel;
   String markerModel;
+  String proctorModel;
   List<String> aiModels;
   int extraTimeMinutes;
   bool aiMasterEnabled;
@@ -174,6 +193,7 @@ class AppSettings {
         reviewerModel: reviewerModel,
         liveModel: liveModel,
         markerModel: markerModel,
+        proctorModel: proctorModel,
         aiModels: List<String>.from(aiModels),
         extraTimeMinutes: extraTimeMinutes,
         aiMasterEnabled: aiMasterEnabled,
@@ -193,6 +213,7 @@ class AppSettings {
         'reviewerModel': reviewerModel,
         'liveModel': liveModel,
         'markerModel': markerModel,
+        'proctorModel': proctorModel,
         'aiModels': aiModels,
         'extraTimeMinutes': extraTimeMinutes,
         'aiMasterEnabled': aiMasterEnabled,
@@ -223,6 +244,7 @@ class AppSettings {
         reviewerModel: (map['reviewerModel'] ?? 'gpt-4o-mini').toString(),
         liveModel: (map['liveModel'] ?? 'gpt-4o-mini').toString(),
         markerModel: (map['markerModel'] ?? 'gpt-4o-mini').toString(),
+        proctorModel: (map['proctorModel'] ?? 'gpt-4o-mini').toString(),
         aiModels: ((map['aiModels'] ?? const []) as List).map((e) => e.toString()).toList(),
         extraTimeMinutes: map['extraTimeMinutes'] is num
             ? (map['extraTimeMinutes'] as num).round().clamp(0, 120)

@@ -512,6 +512,125 @@ class AnswerRecord {
 
 enum ExamMode { exam, practice }
 
+/// Strictness of the AI proctor that reviews a finished session.
+enum ProctorAiStrictness { lenient, normal, strict }
+
+ProctorAiStrictness proctorAiStrictnessFrom(String? raw) {
+  switch ((raw ?? '').toLowerCase()) {
+    case 'lenient':
+      return ProctorAiStrictness.lenient;
+    case 'strict':
+      return ProctorAiStrictness.strict;
+    default:
+      return ProctorAiStrictness.normal;
+  }
+}
+
+String proctorAiStrictnessLabel(ProctorAiStrictness value) {
+  switch (value) {
+    case ProctorAiStrictness.lenient:
+      return 'Lenient';
+    case ProctorAiStrictness.normal:
+      return 'Normal';
+    case ProctorAiStrictness.strict:
+      return 'Strict';
+  }
+}
+
+/// One cheating problem found by the AI proctor, with time and evidence.
+class ProctorFinding {
+  const ProctorFinding({
+    required this.reason,
+    required this.time,
+    required this.evidence,
+    this.category = 'Other',
+  });
+
+  final String category;
+  final String reason;
+  final String time;
+  final String evidence;
+
+  Map<String, dynamic> toJson() => {
+        'category': category,
+        'reason': reason,
+        'time': time,
+        'evidence': evidence,
+      };
+
+  factory ProctorFinding.fromJson(Map<String, dynamic> map) => ProctorFinding(
+        category: (map['category'] ?? map['type'] ?? 'Other').toString(),
+        reason: (map['reason'] ?? map['finding'] ?? map['problem'] ?? '').toString(),
+        time: (map['time'] ?? map['when'] ?? '').toString(),
+        evidence: (map['evidence'] ?? map['detail'] ?? '').toString(),
+      );
+
+  String get line {
+    final parts = <String>[];
+    if (reason.trim().isNotEmpty) parts.add(reason.trim());
+    if (time.trim().isNotEmpty) parts.add('Time: ${time.trim()}');
+    if (evidence.trim().isNotEmpty) parts.add('Evidence: ${evidence.trim()}');
+    return parts.join(' ');
+  }
+}
+
+/// The AI proctor decision for one finished session. A fail here cannot be
+/// overridden by the score or by any other step.
+class ProctorReport {
+  const ProctorReport({
+    required this.passed,
+    required this.summary,
+    required this.findings,
+    required this.model,
+    required this.strictness,
+    required this.checkedAtMs,
+  });
+
+  final bool passed;
+  final String summary;
+  final List<ProctorFinding> findings;
+  final String model;
+  final ProctorAiStrictness strictness;
+  final int checkedAtMs;
+
+  bool get failed => !passed;
+
+  String get verdictLabel => passed ? 'PASSED BY AI PROCTOR' : 'FAILED BY AI PROCTOR';
+
+  /// Short reason with every finding, used on result screens, lists and PDFs.
+  String get reasonLine {
+    if (findings.isEmpty) {
+      return summary.trim().isEmpty
+          ? (passed ? 'No cheating signs found.' : 'The AI proctor failed this session.')
+          : summary.trim();
+    }
+    return findings.map((f) => f.line).where((l) => l.isNotEmpty).join('; ');
+  }
+
+  Map<String, dynamic> toJson() => {
+        'passed': passed,
+        'summary': summary,
+        'findings': findings.map((f) => f.toJson()).toList(),
+        'model': model,
+        'strictness': strictness.name,
+        'checkedAtMs': checkedAtMs,
+      };
+
+  factory ProctorReport.fromJson(Map<String, dynamic> map) => ProctorReport(
+        passed: map['passed'] == true,
+        summary: (map['summary'] ?? '').toString(),
+        findings: ((map['findings'] ?? map['issues'] ?? const []) as List)
+            .whereType<Map>()
+            .map((e) => ProctorFinding.fromJson(e.cast<String, dynamic>()))
+            .toList(),
+        model: (map['model'] ?? '').toString(),
+        strictness: proctorAiStrictnessFrom(map['strictness']?.toString()),
+        checkedAtMs: map['checkedAtMs'] is num
+            ? (map['checkedAtMs'] as num).toInt()
+            : DateTime.now().millisecondsSinceEpoch,
+      );
+}
+
 class ExamAttempt {
   ExamAttempt({
     required this.id,
@@ -532,6 +651,7 @@ class ExamAttempt {
     this.integrity,
     this.aiMarked = false,
     this.lastSavedAtMs,
+    this.proctor,
   })  : answers = answers ?? {},
         flagged = flagged ?? {};
 
@@ -553,6 +673,15 @@ class ExamAttempt {
   IntegrityReport? integrity;
   bool aiMarked;
   int? lastSavedAtMs;
+
+  /// AI proctor verdict for this session. A fail is final and cannot be
+  /// overridden by the score or by any later marking step.
+  ProctorReport? proctor;
+
+  bool get failedByProctor => proctor != null && proctor!.failed;
+
+  /// The final outcome label for lists and exports.
+  String get finalOutcomeLabel => failedByProctor ? 'FAILED BY AI PROCTOR' : 'Passed';
 
   int get totalSecondsAllowed => (durationMinutes + extraTimeMinutes) * 60;
 
@@ -582,6 +711,7 @@ class ExamAttempt {
         'integrity': integrity?.toJson(),
         'aiMarked': aiMarked,
         'lastSavedAtMs': lastSavedAtMs,
+        'proctor': proctor?.toJson(),
       };
 
   factory ExamAttempt.fromJson(Map<String, dynamic> map) {
@@ -609,6 +739,9 @@ class ExamAttempt {
           : null,
       aiMarked: map['aiMarked'] == true,
       lastSavedAtMs: map['lastSavedAtMs'] is num ? (map['lastSavedAtMs'] as num).toInt() : null,
+      proctor: map['proctor'] is Map
+          ? ProctorReport.fromJson((map['proctor'] as Map).cast<String, dynamic>())
+          : null,
     );
   }
 

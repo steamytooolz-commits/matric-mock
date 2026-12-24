@@ -3,8 +3,11 @@ import '../data/models.dart';
 import '../data/paper_validator.dart';
 import '../data/settings.dart';
 import 'ai_client.dart';
+import 'prompts.dart';
 import 'thinking.dart';
 
+/// The Reviewer/Moderator role: checks a generated paper, scores it and returns
+/// a report. A paper is only "approved" after a passing review.
 class ReviewerService {
   ReviewerService(this._client, this._settings);
 
@@ -46,14 +49,10 @@ class ReviewerService {
     t?.addChecks(GenerationLog.paperChecks(paper, spec));
 
     final model = _settings.reviewerModel;
+    final subject = CapsData.subjectOrThrow(paper.subjectId);
     final messages = [
-      const AiMessage(
-        'system',
-        'You are a South African Grade 12 exam moderator (internal moderator). '
-        'You check papers against CAPS and DBE standards. Answer with one JSON '
-        'object only. Do not include reasoning, explanation or markdown fences.',
-      ),
-      AiMessage('user', _prompt(paper, spec)),
+      AiMessage('system', ExamPrompts.moderatorSystemPrompt(subject, spec)),
+      AiMessage('user', ExamPrompts.moderatorUserPrompt(paper, spec)),
     ];
 
     var score = 0;
@@ -218,26 +217,16 @@ class ReviewerService {
     );
   }
 
+  /// Asks the AI to apply the moderator's suggestions to the full paper.
   Future<Paper> applyFixes(Paper paper, ModerationReport report, PaperSpec spec) async {
     final issues = report.issues
         .where((i) => i.suggestion.trim().isNotEmpty || i.detail.trim().isNotEmpty)
         .map((i) => '- [${i.severity}] ${i.category}: ${i.detail} Fix: ${i.suggestion}')
         .join('\n');
+    final subject = CapsData.subjectOrThrow(paper.subjectId);
     final messages = [
-      const AiMessage(
-        'system',
-        'You are a South African Grade 12 exam setter. You fix papers exactly as '
-            'the moderator asks. Answer with one JSON object only. Do not include '
-            'reasoning, explanation or markdown fences.',
-      ),
-      AiMessage(
-        'user',
-        'Here is the current paper JSON:\n\n${paper.encode()}\n\n'
-            'The moderator found these issues:\n$issues\n\n'
-            'Return the COMPLETE corrected paper as one JSON object. Keep the same '
-            'sections and question numbering, keep the total at exactly ${spec.totalMarks} '
-            'marks, and improve the memo where needed. JSON only.',
-      ),
+      AiMessage('system', ExamPrompts.reviewerSystemPrompt(subject, spec)),
+      AiMessage('user', ExamPrompts.reviewerUserPrompt(paper, spec, issues)),
     ];
 
     AiResult raw;
@@ -329,39 +318,6 @@ class ReviewerService {
     } catch (_) {
       return null;
     }
-  }
-
-  String _prompt(Paper paper, PaperSpec spec) {
-    final structure = spec.sections.map((s) => '${s.title} = ${s.marks}').join('; ');
-    return '''
-Moderate this Grade 12 ${CapsData.subjectName(paper.subjectId)} ${spec.label} paper.
-
-CAPS requirement: ${spec.totalMarks} marks, ${spec.durationMinutes} minutes.
-Sections: $structure.
-The paper JSON follows.
-
-Check:
-1. Mark totals per question, section and paper. Report any mismatch.
-2. CAPS alignment: correct topics, paper structure, question types.
-3. Cognitive spread (Knowledge, Comprehension, Application, Analysis, Evaluation).
-4. Clarity of instructions and language errors.
-5. Duplicate or near-duplicate questions.
-6. Memo completeness and correctness: every mark must be earned by a tick.
-7. Fairness and curriculum appropriateness.
-
-PAPER JSON:
-${paper.encode()}
-
-Return JSON:
-{
-  "score": 0-100,
-  "approved": true|false,
-  "summary": "two or three sentences",
-  "issues": [
-    {"severity": "critical|major|minor", "category": "Mark total|CAPS alignment|Cognitive spread|Clarity|Language|Duplicates|Memo", "detail": "what is wrong", "suggestion": "exact fix"}
-  ]
-}
-JSON only. No markdown fences, no reasoning text, no prose. Output the JSON object and nothing else.''';
   }
 }
 

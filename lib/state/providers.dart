@@ -4,6 +4,7 @@ import '../ai/ai_client.dart';
 import '../ai/exam_setter.dart';
 import '../ai/live_moderator.dart';
 import '../ai/marker.dart';
+import '../ai/proctor.dart';
 import '../ai/reviewer.dart';
 import '../ai/thinking.dart';
 import '../data/caps_data.dart';
@@ -82,6 +83,11 @@ final examSetterProvider = Provider<ExamSetterService>((ref) => ExamSetterServic
     ));
 
 final reviewerProvider = Provider<ReviewerService>((ref) => ReviewerService(
+      ref.watch(aiClientProvider),
+      ref.watch(settingsProvider),
+    ));
+
+final proctorProvider = Provider<ProctorService>((ref) => ProctorService(
       ref.watch(aiClientProvider),
       ref.watch(settingsProvider),
     ));

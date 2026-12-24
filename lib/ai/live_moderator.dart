@@ -8,11 +8,18 @@ import 'ai_client.dart';
 class LiveAssessment {
   const LiveAssessment({required this.message, required this.riskNote, required this.action});
 
+  /// Short message that can be shown to the learner.
   final String message;
+
+  /// Short note for the integrity timeline.
   final String riskNote;
+
+  /// calm, warn, flag or terminate.
   final String action;
 }
 
+/// Live Exam Moderator: reads the cheat-detection event stream and gives a
+/// short real-time risk assessment. Uses the cheap live model.
 class LiveModeratorService {
   LiveModeratorService(this._client, this._settings);
 
@@ -38,22 +45,28 @@ class LiveModeratorService {
     final messages = [
       const AiMessage(
         'system',
-        'You are a live exam invigilator for a South African Grade 12 mock exam. '
-            'You receive cheat-detection events and a risk score (0-100). You give '
-            'a short, calm, fair assessment. Never accuse without evidence. Answer '
-            'with one JSON object only. Do not include reasoning, explanation or '
-            'markdown fences.',
+        'You are a live exam invigilator (proctor) for a South African Grade 12 '
+            'National Senior Certificate mock exam. You receive the recent '
+            'cheat-detection event log and a risk score (0-100). Give a short, calm, '
+            'fair assessment based only on the evidence in the events. Never accuse '
+            'without evidence. Weigh app switches, leaving the app, pasted text, '
+            'multiple faces, overlays and other signals by how serious and how '
+            'repeated they are. Answer with exactly ONE valid JSON object and nothing '
+            'else. Do not use markdown code fences. Do not include reasoning or prose '
+            'outside the JSON. Use double quotes for keys and text. Every key must be '
+            'present.',
       ),
       AiMessage(
         'user',
         'Subject: $subjectName\nRisk score: ${risk.toStringAsFixed(0)}/100\n'
-            'Trigger event: $trigger\nRecent events:\n${jsonEncode(events)}\n\n'
+            'Trigger event: $trigger\nFull recent event log with times, types, severity '
+            'and details:\n${jsonEncode(events)}\n\n'
             'Return JSON: {"message":"one short sentence to show the learner (max 20 words)",'
             '"riskNote":"one short note for the integrity log (max 25 words)",'
             '"action":"calm|warn|flag|terminate"}. '
             'Use "calm" for low risk, "warn" for a clear warning, "flag" for suspicious '
-            'patterns and "terminate" only for critical risk. JSON only. No markdown '
-            'fences, no reasoning text, no prose.',
+            'patterns and "terminate" only for critical risk. Base the action on the '
+            'event evidence. Output the JSON object and nothing else.',
       ),
     ];
     try {

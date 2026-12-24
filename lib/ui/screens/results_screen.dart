@@ -30,6 +30,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
   String _busyLabel = '';
   ThinkingTracker? _tracker;
   String? _lastLogId;
+  bool _proctorAutoTried = false;
 
   Future<void> _run(String label, Future<void> Function() action) async {
     if (_busy) return;
@@ -114,6 +115,83 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
       await db.saveLog(tracker.toLog());
       ref.invalidate(recentLogsProvider);
       if (mounted) showSnack(context, e.toString(), error: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _busyLabel = '';
+          _tracker = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _runProctor(Paper paper, ExamAttempt attempt) async {
+    if (_busy) return;
+    final settings = ref.read(settingsProvider);
+    final tracker = ThinkingTracker(
+      kind: 'proctor',
+      subjectId: paper.subjectId,
+      subjectName: CapsData.subjectName(paper.subjectId),
+      paperNumber: paper.paperNumber,
+      paperTitle: paper.title,
+      model: settings.proctorModel,
+      budgetMinutes: settings.aiBudgetMinutes,
+    );
+    setState(() {
+      _busy = true;
+      _busyLabel = 'AI proctor is checking the session...';
+      _tracker = tracker;
+    });
+    final db = ref.read(databaseProvider);
+    try {
+      final events = await db.events(attempt.id);
+      final allAttempts = await db.attempts(limit: 100);
+      final others = allAttempts
+          .where((a) => a.id != attempt.id && a.paperId == attempt.paperId)
+          .toList();
+      final outcome = await ref.read(proctorProvider).evaluate(
+            attempt: attempt,
+            paper: paper,
+            events: events,
+            otherAttempts: others,
+            tracker: tracker,
+          );
+      await db.saveAttempt(outcome.attempt);
+      tracker.paperId = paper.id;
+      tracker.finish(
+        status: outcome.failed ? GenerationStatus.failed : GenerationStatus.complete,
+        summary: outcome.failed
+            ? 'FAILED by the AI proctor: ${outcome.report.reasonLine}'
+            : outcome.report.summary,
+        error: outcome.failed ? outcome.report.reasonLine : '',
+        paperId: paper.id,
+      );
+      await db.saveLog(tracker.toLog());
+      ref.invalidate(attemptProvider(widget.attemptId));
+      ref.invalidate(allAttemptsProvider);
+      ref.invalidate(submittedAttemptsProvider);
+      ref.invalidate(dashboardProvider);
+      ref.invalidate(recentLogsProvider);
+      ref.invalidate(paperLogsProvider(paper.id));
+      if (mounted) {
+        setState(() => _lastLogId = tracker.id);
+        showSnack(
+          context,
+          outcome.failed
+              ? 'FAILED by the AI proctor: ${outcome.report.reasonLine}'
+              : 'AI proctor: passed. ${outcome.report.summary}',
+          error: outcome.failed,
+        );
+      }
+    } catch (e) {
+      tracker.paperId = paper.id;
+      if (!tracker.finished) {
+        tracker.finish(status: GenerationStatus.failed, error: '$e');
+      }
+      await db.saveLog(tracker.toLog());
+      ref.invalidate(recentLogsProvider);
+      if (mounted) showSnack(context, 'AI proctor could not finish: $e', error: true);
     } finally {
       if (mounted) {
         setState(() {
@@ -243,9 +321,21 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
       );
     }
 
+    final settings = ref.watch(settingsProvider);
+    if (!_proctorAutoTried &&
+        attempt.submitted &&
+        attempt.proctor == null &&
+        settings.aiReady &&
+        settings.proctoring.aiProctorEnabled) {
+      _proctorAutoTried = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _runProctor(paper, attempt);
+      });
+    }
+
     if (!_confettiShown) {
       _confettiShown = true;
-      if (attempt.percentage >= 50) {
+      if (attempt.percentage >= 50 && !attempt.failedByProctor) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) showConfetti(context);
         });
@@ -355,10 +445,26 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                   ],
                 ),
               ),
+              if (attempt.proctor != null) ...[
+                const SizedBox(height: 12),
+                _proctorCard(attempt.proctor!),
+              ],
+              if (settings.aiReady &&
+                  settings.proctoring.aiProctorEnabled &&
+                  !attempt.failedByProctor) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _runProctor(paper, attempt),
+                  icon: const Icon(Icons.gavel_outlined, size: 17),
+                  label: Text(attempt.proctor == null
+                      ? 'Check with the AI proctor'
+                      : 'Check again with the AI proctor'),
+                ),
+              ],
               const SizedBox(height: 12),
               Row(
                 children: [
-                  if (ref.watch(settingsProvider).aiReady)
+                  if (settings.aiReady)
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: _busy ? null : () => _aiMark(paper, attempt),
@@ -366,7 +472,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                         label: const Text('Mark with AI'),
                       ),
                     ),
-                  if (ref.watch(settingsProvider).aiReady) const SizedBox(width: 8),
+                  if (settings.aiReady) const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: _busy ? null : () => _export('script', paper, attempt),
@@ -567,6 +673,100 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _proctorCard(ProctorReport report) {
+    final failed = report.failed;
+    final color = failed ? AppColors.danger : AppColors.success;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.55), width: failed ? 1.5 : 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(failed ? Icons.gpp_bad : Icons.verified_user, color: color, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  report.verdictLabel,
+                  style: TextStyle(
+                      fontSize: 13.5, fontWeight: FontWeight.w800, color: color),
+                ),
+              ),
+              Pill(proctorAiStrictnessLabel(report.strictness), color: color),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(report.summary, style: const TextStyle(fontSize: 11.5, height: 1.4)),
+          if (report.findings.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            ...report.findings.map((f) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: color.withValues(alpha: 0.3)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(f.category,
+                            style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: color)),
+                        const SizedBox(height: 3),
+                        Text(f.reason,
+                            style: const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w600, height: 1.35)),
+                        if (f.time.trim().isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text('Time: ${f.time}',
+                              style: const TextStyle(
+                                  fontSize: 10.5, color: AppColors.textSecondary)),
+                        ],
+                        if (f.evidence.trim().isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text('Evidence: ${f.evidence}',
+                              style: const TextStyle(
+                                  fontSize: 10.5,
+                                  color: AppColors.textSecondary,
+                                  height: 1.35)),
+                        ],
+                      ],
+                    ),
+                  ),
+                )),
+          ],
+          if (failed) ...[
+            const SizedBox(height: 2),
+            const Text(
+              'The final result for this session is FAIL. The score and any later marking '
+              'step cannot override the AI proctor.',
+              style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.danger,
+                  height: 1.35),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            'Checked by ${report.model.isEmpty ? 'the AI proctor' : report.model}',
+            style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
+          ),
         ],
       ),
     );

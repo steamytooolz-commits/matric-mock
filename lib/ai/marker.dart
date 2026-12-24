@@ -1,10 +1,11 @@
-import 'dart:convert';
 import 'dart:math';
 
+import '../data/caps_data.dart';
 import '../data/models.dart';
 import '../data/paper_validator.dart';
 import '../data/settings.dart';
 import 'ai_client.dart';
+import 'prompts.dart';
 import 'thinking.dart';
 
 class MarkOutcome {
@@ -15,6 +16,8 @@ class MarkOutcome {
   final bool ai;
 }
 
+/// Marks answers. MCQ is exact. Open answers use an offline key-term estimate
+/// or the AI marker when the learner asks for it.
 class MarkerService {
   MarkerService(this._client, this._settings);
 
@@ -38,6 +41,7 @@ class MarkerService {
     return words.toSet();
   }
 
+  /// Offline estimate for an open answer, based on memo key terms.
   static MarkOutcome estimate(QuestionItem q, AnswerRecord answer) {
     if (q.type == QuestionType.mcq) {
       final correct = answer.selectedIndex != null && answer.selectedIndex == q.correctIndex;
@@ -79,6 +83,7 @@ class MarkerService {
     );
   }
 
+  /// Marks all answered open questions with the AI marker.
   Future<Map<String, MarkOutcome>> aiMark(
     Paper paper,
     Map<String, AnswerRecord> answers, {
@@ -120,6 +125,15 @@ class MarkerService {
     ));
     t?.countRequest();
 
+    final subject = CapsData.subject(paper.subjectId);
+    final spec = subject?.paper(paper.paperNumber);
+    final systemPrompt = subject != null && spec != null
+        ? ExamPrompts.markerSystemPrompt(subject, spec)
+        : 'You are a fair, accurate South African Grade 12 marker. You mark strictly '
+            'against the full memo and rubric, award part marks, never exceed the question '
+            'total and answer with JSON only.';
+    final userPrompt = ExamPrompts.markerUserPrompt(items);
+
     var raw = await _client.stream(
       model: _settings.markerModel,
       timeout: t == null
@@ -133,20 +147,8 @@ class MarkerService {
       onUsage: (prompt, completion) => t?.addUsage(prompt: prompt, completion: completion),
       onRetry: (attempt, reason) => t?.noteRetry(reason),
       messages: [
-        const AiMessage(
-          'system',
-          'You are a fair, accurate South African Grade 12 marker. You mark strictly '
-              'against the memo and rubric, award part marks, and never exceed the '
-              'question total. Answer with JSON only.',
-        ),
-        AiMessage(
-          'user',
-          'Mark these learner answers against the memo.\n\n'
-              '${jsonEncode(items)}\n\n'
-              'Return JSON: {"results":[{"id":"question id","marks":number,"feedback":"short '
-              'feedback with justification, 1-3 sentences"}]}. Award marks in steps of 0.5 '
-              'where the rubric allows. JSON only.',
-        ),
+        AiMessage('system', systemPrompt),
+        AiMessage('user', userPrompt),
       ],
       temperature: 0.1,
       maxTokens: 4096,
@@ -192,21 +194,8 @@ class MarkerService {
             onUsage: (prompt, completion) => t?.addUsage(prompt: prompt, completion: completion),
             onRetry: (attempt, reason) => t?.noteRetry(reason),
             messages: [
-              const AiMessage(
-                'system',
-                'You are a fair, accurate South African Grade 12 marker. You mark strictly '
-                    'against the memo and rubric, award part marks, and never exceed the '
-                    'question total. Answer with one JSON object only. Do not include '
-                    'reasoning, explanation or markdown fences.',
-              ),
-              AiMessage(
-                'user',
-                'Mark these learner answers against the memo.\n\n'
-                    '${jsonEncode(items)}\n\n'
-                    'Return JSON: {"results":[{"id":"question id","marks":number,"feedback":"short '
-                    'feedback with justification, 1-3 sentences"}]}. Award marks in steps of 0.5 '
-                    'where the rubric allows. JSON only. No markdown fences, no reasoning text, no prose.',
-              ),
+              AiMessage('system', systemPrompt),
+              AiMessage('user', userPrompt),
               AiMessage('assistant', (raw.text.isNotEmpty ? raw.text : raw.reasoning).length > 60000
                   ? (raw.text.isNotEmpty ? raw.text : raw.reasoning).substring(0, 60000)
                   : (raw.text.isNotEmpty ? raw.text : raw.reasoning)),

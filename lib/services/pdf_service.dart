@@ -412,6 +412,10 @@ class PdfService {
               style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
           pw.SizedBox(height: 5),
           _body('${subject.name} - ${paper.title}', size: 10),
+          if (attempt.proctor != null) ...[
+            pw.SizedBox(height: 8),
+            _proctorBlock(attempt),
+          ],
           pw.SizedBox(height: 8),
           _table([
             ['Learner', 'Score', 'Percentage', 'CAPS level', 'Date'],
@@ -533,6 +537,10 @@ class PdfService {
           ]),
           pw.SizedBox(height: 10),
           _body(AppUtils.capsLevelLabel(level), size: 10),
+          if (attempt.proctor != null) ...[
+            pw.SizedBox(height: 8),
+            _proctorBlock(attempt),
+          ],
           _heading('Section performance'),
           ...paper.sections.map((section) {
             var earned = 0.0;
@@ -561,12 +569,69 @@ class PdfService {
           ]),
           pw.SizedBox(height: 12),
           _body(
+              '${attempt.failedByProctor ? 'FAILED BY AI PROCTOR. This session counts as FAIL regardless of the score. ' : ''}'
               'This is a practice result. It is not an official DBE result and cannot be used for promotion.',
               size: 8),
         ],
       ),
     );
     return _save(doc, '${subject.shortName}_P${paper.paperNumber}_results');
+  }
+
+  pw.Widget _proctorBlock(ExamAttempt attempt) {
+    final report = attempt.proctor;
+    if (report == null) return pw.SizedBox();
+    const red = PdfColor.fromInt(0xFFB91C1C);
+    const softRed = PdfColor.fromInt(0xFFFEE2E2);
+    if (!report.failed) {
+      return pw.Container(
+        width: double.infinity,
+        padding: const pw.EdgeInsets.all(8),
+        decoration: pw.BoxDecoration(
+          color: const PdfColor.fromInt(0xFFDCFCE7),
+          border: pw.Border.all(color: const PdfColor.fromInt(0xFF16A34A), width: 0.7),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text('AI PROCTOR RESULT: PASSED',
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _ink)),
+            pw.SizedBox(height: 3),
+            _body(report.summary, size: 8.8),
+          ],
+        ),
+      );
+    }
+    return pw.Container(
+      width: double.infinity,
+      padding: const pw.EdgeInsets.all(9),
+      decoration: pw.BoxDecoration(
+        color: softRed,
+        border: pw.Border.all(color: red, width: 1.2),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text('FAILED BY AI PROCTOR',
+              style: pw.TextStyle(fontSize: 12.5, fontWeight: pw.FontWeight.bold, color: red)),
+          pw.SizedBox(height: 3),
+          _body(report.summary, size: 9),
+          if (report.findings.isNotEmpty) ...[
+            pw.SizedBox(height: 6),
+            _table([
+              ['Category', 'Reason', 'Time', 'Evidence'],
+              ...report.findings.map((f) => [f.category, f.reason, f.time, f.evidence]),
+            ]),
+          ],
+          pw.SizedBox(height: 5),
+          pw.Text(
+            'The final result for this session is FAIL. The score and any later marking '
+            'step cannot override the AI proctor.',
+            style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: red),
+          ),
+        ],
+      ),
+    );
   }
 
   pw.Widget _statBox(String value, String label) => pw.Expanded(
@@ -670,6 +735,10 @@ class PdfService {
           if (report?.autoSubmitted == true) ...[
             pw.SizedBox(height: 6),
             _body('The exam was submitted automatically by the proctoring rules.', size: 9),
+          ],
+          if (attempt.proctor != null) ...[
+            _heading('AI proctor decision'),
+            _proctorBlock(attempt),
           ],
           _heading('Event timeline'),
           if (events.isEmpty)
