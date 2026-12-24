@@ -90,11 +90,9 @@ Good luck.''';
             _q(
               id: 'q3',
               number: '1.3',
-              prompt: 'Choose the correct answer.',
+              prompt: 'Define the term tourism.',
               marks: 2,
-              type: QuestionType.mcq,
-              options: const ['A', 'B', 'C', 'D'],
-              correctIndex: 2,
+              type: QuestionType.shortAnswer,
             ),
             _q(id: 'q4', number: '1.4', prompt: 'Describe one sector in detail.', marks: 64),
           ],
@@ -199,7 +197,7 @@ Good luck.''';
       expect(paper.totalMarks, 70);
       expect(paper.difficulty, 'Easy');
       expect(paper.status, 'draft');
-      expect(paper.sections.first.questions.first.memo.topic, 'Comprehension');
+      expect(paper.sections.first.questions.first.memo.topic, 'Comprehension',);
     });
 
     test('paper JSON round trip keeps moderation and flags', () {
