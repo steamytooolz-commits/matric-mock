@@ -169,6 +169,8 @@ class ExamController extends Notifier<ExamState?> {
     await ref.read(databaseProvider).saveAttempt(attempt);
 
     if (attempt.mode == ExamMode.exam) {
+      await NativeSecurity.acquireWakeLock();
+      await NativeSecurity.startExamService(paper.title);
       await _startProctoring(attempt);
     }
     if (_remaining() <= 0 && attempt.mode == ExamMode.exam) {
@@ -325,9 +327,27 @@ class ExamController extends Notifier<ExamState?> {
         reportEvent('screenOff', 'The screen was turned off or covered.');
         break;
       case AppLifecycleState.resumed:
+        _syncClock();
         _checkWindowState();
         break;
     }
+  }
+
+  /// Recalculates the countdown from the real wall clock. The exam timer never
+  /// counts ticks, so it stays correct after the app was in the background or
+  /// the screen was off.
+  void _syncClock() {
+    final s = state;
+    if (s == null || s.attempt.mode != ExamMode.exam || s.phase != ExamPhase.active) return;
+    final remaining = _remaining();
+    if (remaining <= 0) {
+      _ticker?.cancel();
+      state = s.copyWith(remainingSeconds: 0);
+      unawaited(submit(auto: true));
+      return;
+    }
+    s.attempt.timeUsedSeconds = s.attempt.totalSecondsAllowed - remaining;
+    state = s.copyWith(remainingSeconds: remaining, revision: s.revision + 1);
   }
 
   Future<void> _checkWindowState() async {
@@ -551,6 +571,8 @@ class ExamController extends Notifier<ExamState?> {
 
   Future<void> _stopProctoring() async {
     await _presence?.stop();
+    await NativeSecurity.stopExamService();
+    await NativeSecurity.releaseWakeLock();
     _presence = null;
     await _nativeSub?.cancel();
     _nativeSub = null;
@@ -585,6 +607,8 @@ class ExamController extends Notifier<ExamState?> {
     _saveDebounce?.cancel();
     _presence?.stop();
     _nativeSub?.cancel();
+    NativeSecurity.stopExamService();
+    NativeSecurity.releaseWakeLock();
     if (_secureConfigured) {
       NativeSecurity.stopScreenshotDetection();
       NativeSecurity.setSecure(false);
