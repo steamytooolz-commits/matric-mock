@@ -3,6 +3,7 @@ import '../data/models.dart';
 import '../data/paper_validator.dart';
 import '../data/settings.dart';
 import 'ai_client.dart';
+import 'web_search.dart';
 import 'prompts.dart';
 import 'thinking.dart';
 
@@ -105,6 +106,9 @@ class ProctorService {
       onReasoning: t?.pushReasoning,
       onUsage: (prompt, completion) => t?.addUsage(prompt: prompt, completion: completion),
       onRetry: (attempt, reason) => t?.noteRetry(reason),
+      webSearch: _settings.webSearchEnabled,
+      webSearchClient: webSearchClientFor(_settings.webSearchProvider.name),
+      onWebSearch: t?.noteWebSearch,
     );
 
     Map<String, dynamic>? json;
