@@ -884,6 +884,14 @@ class PdfService {
                   padding: const pw.EdgeInsets.only(bottom: 2),
                   child: _body('-  $r', size: 8.8),
                 )),
+          _heading('Web searches used'),
+          if (log.webSearches.isEmpty)
+            _body('No web search was used.', size: 9)
+          else
+            ...log.webSearches.map((q) => pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 2),
+                  child: _body('-  $q', size: 8.8),
+                )),
           pw.SizedBox(height: 12),
           _body(
               'This log records one AI run on this phone. It is not a DBE document and '
