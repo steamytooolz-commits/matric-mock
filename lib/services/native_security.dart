@@ -64,4 +64,30 @@ class NativeSecurity {
       (await _invoke<bool>('isPictureInPicture')) ?? false;
 
   static Future<bool> isEmulator() async => (await _invoke<bool>('isEmulator')) ?? false;
+
+  /// Starts the Android foreground service with a persistent exam notification.
+  static Future<void> startExamService(String title) async {
+    await _invoke<bool>('startExamService', title);
+  }
+
+  /// Stops the foreground service and removes the exam notification.
+  static Future<void> stopExamService() async {
+    await _invoke<bool>('stopExamService');
+  }
+
+  /// Keeps the CPU awake so the wall-clock timer keeps running.
+  static Future<void> acquireWakeLock() async {
+    await _invoke<bool>('acquireWakeLock');
+  }
+
+  static Future<void> releaseWakeLock() async {
+    await _invoke<bool>('releaseWakeLock');
+  }
+
+  /// Opens the system battery optimisation exemption request for this app.
+  static Future<bool> requestBatteryExemption() async =>
+      (await _invoke<bool>('requestBatteryExemption')) ?? false;
+
+  static Future<bool> isIgnoringBatteryOptimizations() async =>
+      (await _invoke<bool>('isIgnoringBatteryOptimizations')) ?? true;
 }
