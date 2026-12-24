@@ -148,7 +148,7 @@ class MarkerService {
       onUsage: (prompt, completion) => t?.addUsage(prompt: prompt, completion: completion),
       onRetry: (attempt, reason) => t?.noteRetry(reason),
       webSearch: _settings.webSearchEnabled,
-      webSearchClient: webSearchClientFor(settings.webSearchProvider.name),
+      webSearchClient: webSearchClientFor(_settings.webSearchProvider.name),
       onWebSearch: t?.noteWebSearch,
       messages: [
         AiMessage('system', systemPrompt),
