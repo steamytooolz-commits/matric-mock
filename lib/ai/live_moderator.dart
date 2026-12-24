@@ -4,6 +4,7 @@ import '../data/models.dart';
 import '../data/paper_validator.dart';
 import '../data/settings.dart';
 import 'ai_client.dart';
+import 'web_search.dart';
 
 class LiveAssessment {
   const LiveAssessment({required this.message, required this.riskNote, required this.action});
@@ -76,6 +77,8 @@ class LiveModeratorService {
         temperature: 0.2,
         maxTokens: 1024,
         jsonMode: true,
+        webSearch: _settings.webSearchEnabled,
+        webSearchClient: webSearchClientFor(_settings.webSearchProvider.name),
       );
       Map<String, dynamic>? json = _tryParseMap(raw.text) ?? _tryParseMap(raw.reasoning);
       if (json == null) {
@@ -97,6 +100,8 @@ class LiveModeratorService {
             temperature: 0.2,
             maxTokens: 1024,
             jsonMode: true,
+            webSearch: _settings.webSearchEnabled,
+            webSearchClient: webSearchClientFor(_settings.webSearchProvider.name),
           );
           final candidate = _tryParseMap(repair.text) ?? _tryParseMap(repair.reasoning);
           if (candidate != null) {
