@@ -201,6 +201,7 @@ class GenerationLog {
     this.partialNote = '',
     this.error = '',
     this.liveExcerpt = '',
+    this.webSearches = const [],
   });
 
   final String id;
@@ -233,6 +234,7 @@ class GenerationLog {
   final String partialNote;
   final String error;
   final String liveExcerpt;
+  final List<String> webSearches;
 
   int get elapsedSeconds =>
       finishedAtMs <= 0 ? 0 : ((finishedAtMs - startedAtMs) / 1000).round();
@@ -297,6 +299,7 @@ class GenerationLog {
         'partialNote': partialNote,
         'error': error,
         'liveExcerpt': liveExcerpt,
+        'webSearches': webSearches,
       };
 
   String encode() => jsonEncode(toJson());
@@ -338,6 +341,7 @@ class GenerationLog {
         partialNote: (map['partialNote'] ?? '').toString(),
         error: (map['error'] ?? '').toString(),
         liveExcerpt: (map['liveExcerpt'] ?? '').toString(),
+        webSearches: ((map['webSearches'] ?? const []) as List).map((e) => e.toString()).toList(),
       );
 
   factory GenerationLog.decode(String source) => GenerationLog.fromJson(
@@ -404,6 +408,21 @@ class GenerationLog {
           : result.errors.first,
     ));
 
+    final formatProblems = result.errors
+        .where((e) =>
+            e.contains('not allowed for this paper') ||
+            e.contains('table, which is not allowed') ||
+            e.contains('matching columns, which is not allowed'))
+        .length;
+    checks.add(GenCheck(
+      name: 'Question types follow format rules',
+      kind: 'caps',
+      passed: formatProblems == 0,
+      detail: formatProblems == 0
+          ? 'Allowed types and formats only'
+          : '$formatProblems format problem(s)',
+    ));
+
     return checks;
   }
 }
@@ -453,6 +472,7 @@ class ThinkingTracker extends ChangeNotifier {
   final List<String> _repairs = [];
   final StringBuffer _reasoning = StringBuffer();
   final StringBuffer _excerpt = StringBuffer();
+  final List<String> _webSearches = [];
 
   int promptTokens = 0;
   int completionTokens = 0;
@@ -476,6 +496,7 @@ class ThinkingTracker extends ChangeNotifier {
   List<String> get repairs => List.unmodifiable(_repairs);
   String get reasoningSummary => _reasoning.toString();
   String get excerpt => _excerpt.toString();
+  List<String> get webSearches => List.unmodifiable(_webSearches);
   GenStage get currentStage => _stages.isEmpty ? GenStage.queued : _stages.last.stage;
   int get elapsedSeconds =>
       _clock().difference(_budget.startedAt).inSeconds.clamp(0, 1 << 30);
@@ -491,6 +512,7 @@ class ThinkingTracker extends ChangeNotifier {
     _reasoning.clear();
     _checks.clear();
     _repairs.clear();
+    _webSearches.clear();
     promptTokens = 0;
     completionTokens = 0;
     requests = 0;
@@ -560,6 +582,13 @@ class ThinkingTracker extends ChangeNotifier {
 
   void noteRepair(String what) {
     _repairs.add(what);
+    _notify(force: true);
+  }
+
+  void noteWebSearch(String query) {
+    if (query.trim().isEmpty) return;
+    _webSearches.add(query.trim());
+    _repairs.add('Web search: ${query.trim()}');
     _notify(force: true);
   }
 
@@ -673,6 +702,7 @@ class ThinkingTracker extends ChangeNotifier {
       partialNote: partialNote,
       error: error,
       liveExcerpt: excerpt,
+      webSearches: List<String>.from(_webSearches),
     );
   }
 
