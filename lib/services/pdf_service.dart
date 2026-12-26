@@ -8,8 +8,10 @@ import 'package:share_plus/share_plus.dart';
 import '../ai/thinking.dart';
 import '../core/utils.dart';
 import '../data/caps_data.dart';
+import '../data/coach_models.dart';
 import '../data/models.dart';
 import 'gamification.dart';
+import 'spaced_repetition.dart';
 
 /// Builds professional PDF documents and opens the Android share sheet.
 class PdfService {
@@ -36,10 +38,14 @@ class PdfService {
     return file;
   }
 
-  Future<void> share(File file, {String? subject}) async {
+  Future<void> share(
+    File file, {
+    String? subject,
+    String mimeType = 'application/pdf',
+  }) async {
     await SharePlus.instance.share(
       ShareParams(
-        files: [XFile(file.path, mimeType: 'application/pdf')],
+        files: [XFile(file.path, mimeType: mimeType)],
         subject: subject ?? file.uri.pathSegments.last,
         text: 'Made with Matric Mock',
       ),
@@ -929,5 +935,282 @@ class PdfService {
       'aiModerator': 'AI moderator',
     };
     return labels[type] ?? type;
+  }
+
+  // ---------------------------------------------------- study coach exports
+  Future<File> _saveText(String name, String content, String extension) async {
+    final dir = await _dir();
+    final file = File('${dir.path}/${_safe(name)}.$extension');
+    await file.writeAsString(content, flush: true);
+    return file;
+  }
+
+  static String _csvCell(Object? value) {
+    final text = (value ?? '').toString().replaceAll('\r\n', '\n');
+    if (text.contains(',') || text.contains('"') || text.contains('\n')) {
+      return '"${text.replaceAll('"', '""')}"';
+    }
+    return text;
+  }
+
+  static String _csvRow(List<Object?> cells) => cells.map(_csvCell).join(',');
+
+  static String _isoDayMs(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)}';
+  }
+
+  static String _paperLabel(ExamAttempt attempt) =>
+      attempt.mode == ExamMode.practice || attempt.paperNumber <= 0
+          ? 'Practice'
+          : 'Paper ${attempt.paperNumber}';
+
+  static String _outcomeLabel(ExamAttempt attempt) {
+    if (!attempt.submitted) return 'In progress';
+    return attempt.failedByProctor ? 'FAILED BY AI PROCTOR' : 'Completed';
+  }
+
+  static String _proctorLabel(ExamAttempt attempt) {
+    final proctor = attempt.proctor;
+    if (proctor == null) return '';
+    return proctor.passed ? 'Passed' : 'Failed';
+  }
+
+  /// CSV text for the full attempt history (pure, used by tests).
+  static String attemptHistoryCsvText(List<ExamAttempt> attempts) {
+    final rows = <String>[
+      _csvRow([
+        'Date',
+        'Subject',
+        'Paper',
+        'Paper title',
+        'Mode',
+        'Score',
+        'Total marks',
+        'Percentage',
+        'CAPS level',
+        'Outcome',
+        'Time used (min)',
+        'AI proctor',
+      ]),
+    ];
+    for (final a in attempts) {
+      rows.add(_csvRow([
+        _isoDayMs(a.submittedAtMs ?? a.startedAtMs),
+        CapsData.subjectName(a.subjectId),
+        _paperLabel(a),
+        a.paperTitle,
+        a.mode == ExamMode.exam ? 'Timed exam' : 'Practice',
+        (a.score ?? 0).toStringAsFixed(1),
+        a.totalMarks,
+        a.percentage.toStringAsFixed(1),
+        AppUtils.capsLevel(a.percentage),
+        _outcomeLabel(a),
+        (a.timeUsedSeconds / 60).round(),
+        _proctorLabel(a),
+      ]));
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  /// CSV text for the revision bank (pure, used by tests).
+  static String revisionBankCsvText(List<RevisionCard> cards) {
+    final rows = <String>[
+      _csvRow([
+        'ID',
+        'Subject',
+        'Topic',
+        'Question',
+        'Model answer',
+        'Marks',
+        'Interval days',
+        'Reviews',
+        'Correct reviews',
+        'Created',
+        'Next review',
+        'Last reviewed',
+      ]),
+    ];
+    for (final c in cards) {
+      rows.add(_csvRow([
+        c.id,
+        CapsData.subjectName(c.subjectId),
+        c.topic,
+        c.questionText,
+        c.modelAnswer,
+        c.marks,
+        c.intervalDays,
+        c.reviews,
+        c.correctCount,
+        _isoDayMs(c.createdAtMs),
+        _isoDayMs(c.nextReviewAtMs),
+        c.lastReviewedAtMs == null ? '' : _isoDayMs(c.lastReviewedAtMs!),
+      ]));
+    }
+    return '${rows.join('\n')}\n';
+  }
+
+  Future<File> attemptHistoryCsv(List<ExamAttempt> attempts) =>
+      _saveText('matric_mock_attempt_history', attemptHistoryCsvText(attempts), 'csv');
+
+  Future<File> revisionBankCsv(List<RevisionCard> cards) =>
+      _saveText('matric_mock_revision_bank', revisionBankCsvText(cards), 'csv');
+
+  pw.Widget _docHeader(String right) => pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text('MATRIC MOCK',
+              style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _accent)),
+          pw.Text(_t(right), style: const pw.TextStyle(fontSize: 8.5, color: _muted)),
+        ],
+      );
+
+  /// Clean PDF of the full attempt history, in the same style as the results
+  /// reports.
+  Future<File> attemptHistoryPdf(List<ExamAttempt> attempts) async {
+    final doc = _newDoc();
+    final average = attempts.isEmpty
+        ? 0.0
+        : attempts.map((a) => a.percentage).reduce((a, b) => a + b) / attempts.length;
+    final best = attempts.isEmpty
+        ? 0.0
+        : attempts.map((a) => a.percentage).reduce((a, b) => a > b ? a : b);
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(40, 34, 40, 38),
+        header: (context) => _docHeader('Attempt history'),
+        footer: _footer,
+        build: (context) => [
+          pw.SizedBox(height: 16),
+          pw.Text('ATTEMPT HISTORY',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 5),
+          _body(
+              'All finished exams and practice sessions on this device. '
+              'Generated ${AppUtils.formatDateTime(DateTime.now())}.',
+              size: 9),
+          pw.SizedBox(height: 12),
+          pw.Row(children: [
+            _statBox('${attempts.length}', 'Attempts'),
+            pw.SizedBox(width: 8),
+            _statBox('${average.toStringAsFixed(1)}%', 'Average'),
+            pw.SizedBox(width: 8),
+            _statBox('${best.toStringAsFixed(1)}%', 'Best mark'),
+          ]),
+          _heading('Every attempt'),
+          if (attempts.isEmpty)
+            _body('No attempts have been recorded yet.', size: 9)
+          else
+            _table([
+              ['Date', 'Subject', 'Paper', 'Mode', 'Score', '%', 'Level', 'Outcome', 'Proctor'],
+              ...attempts.map((a) => [
+                    _isoDayMs(a.submittedAtMs ?? a.startedAtMs),
+                    CapsData.subjectName(a.subjectId),
+                    _paperLabel(a),
+                    a.mode == ExamMode.exam ? 'Timed exam' : 'Practice',
+                    '${(a.score ?? 0).toStringAsFixed(1)}/${a.totalMarks}',
+                    a.percentage.toStringAsFixed(1),
+                    '${AppUtils.capsLevel(a.percentage)}',
+                    _outcomeLabel(a),
+                    _proctorLabel(a),
+                  ]),
+            ]),
+          pw.SizedBox(height: 12),
+          _body(
+              'This is a practice record from Matric Mock. It is not an official DBE '
+              'result and cannot be used for promotion.',
+              size: 8),
+        ],
+      ),
+    );
+    return _save(doc, 'matric_mock_attempt_history');
+  }
+
+  /// Clean PDF of the revision bank with each card's next review date.
+  Future<File> revisionBankPdf(List<RevisionCard> cards) async {
+    final doc = _newDoc();
+    final now = DateTime.now();
+    final due = cards.where((c) => SpacedRepetition.isDue(c, now)).length;
+    final reviewed = cards.fold<int>(0, (sum, c) => sum + c.reviews);
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(40, 34, 40, 38),
+        header: (context) => _docHeader('Revision bank'),
+        footer: _footer,
+        build: (context) => [
+          pw.SizedBox(height: 16),
+          pw.Text('REVISION BANK',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 5),
+          _body(
+              'Wrong and partly wrong answers, with review dates spaced at '
+              '1, 3, 7 and 14 days. Generated ${AppUtils.formatDateTime(now)}.',
+              size: 9),
+          pw.SizedBox(height: 12),
+          pw.Row(children: [
+            _statBox('${cards.length}', 'Cards'),
+            pw.SizedBox(width: 8),
+            _statBox('$due', 'Due today'),
+            pw.SizedBox(width: 8),
+            _statBox('$reviewed', 'Reviews done'),
+          ]),
+          _heading('Cards'),
+          if (cards.isEmpty)
+            _body('The revision bank is empty. Wrong answers from marked papers will appear here.',
+                size: 9)
+          else
+            ...List.generate(cards.length, (i) {
+              final c = cards[i];
+              final days = SpacedRepetition.daysUntilReview(c, now);
+              final dueLabel = days <= 0 ? 'due today' : 'in $days day${days == 1 ? '' : 's'}';
+              return pw.Container(
+                margin: const pw.EdgeInsets.only(bottom: 9),
+                padding: const pw.EdgeInsets.only(bottom: 6),
+                decoration: const pw.BoxDecoration(
+                  border: pw.Border(bottom: pw.BorderSide(color: _line, width: 0.5)),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Row(
+                      children: [
+                        pw.Expanded(
+                          child: pw.Text(
+                            _t('#${i + 1}  ${CapsData.subjectName(c.subjectId)} - ${c.topic}'),
+                            style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
+                          ),
+                        ),
+                        pw.Text(
+                          _t('Next review: ${_isoDayMs(c.nextReviewAtMs)} ($dueLabel)'),
+                          style: const pw.TextStyle(fontSize: 8, color: _muted),
+                        ),
+                      ],
+                    ),
+                    pw.SizedBox(height: 3),
+                    _body('Question: ${c.questionText}', size: 8.7),
+                    pw.SizedBox(height: 2),
+                    _body('Memo: ${c.modelAnswer}', size: 8.3),
+                    pw.SizedBox(height: 2),
+                    pw.Text(
+                      _t('Interval: ${c.intervalDays} day${c.intervalDays == 1 ? '' : 's'} - '
+                          'Reviews: ${c.reviews} - Correct: ${c.correctCount} - '
+                          'Marks: ${c.marks}'),
+                      style: const pw.TextStyle(fontSize: 7.5, color: _muted),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          pw.SizedBox(height: 10),
+          _body(
+              'Matric Mock keeps this bank on the device. It is a study aid, not a DBE document.',
+              size: 8),
+        ],
+      ),
+    );
+    return _save(doc, 'matric_mock_revision_bank');
   }
 }
