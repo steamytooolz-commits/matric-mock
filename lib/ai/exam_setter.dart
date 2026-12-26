@@ -253,6 +253,244 @@ class ExamSetterService {
     );
   }
 
+  /// Generates a short practice paper that uses ONLY the chosen topics. It uses
+  /// the same setter, format rules, validator and CAPS paper context as a
+  /// normal paper, but the mark total is the questions' own total.
+  Future<SetterOutcome> generatePractice({
+    required SubjectSpec subject,
+    required PaperSpec spec,
+    required List<String> topics,
+    int targetMarks = 30,
+    String difficulty = 'Standard',
+    int? year,
+    ThinkingTracker? tracker,
+    void Function(String status)? onStatus,
+  }) async {
+    final cleanTopics = topics
+        .map((t) => t.trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (cleanTopics.isEmpty) {
+      throw AiException('Choose at least one topic for the practice paper.');
+    }
+    final t = tracker;
+    t?.reset();
+    if (t != null && t.expired) {
+      throw AiException('The time budget ran out before the request started.');
+    }
+    t?.setStage(GenStage.planning,
+        note: 'Short practice on ${cleanTopics.join(', ')} ($targetMarks marks)');
+    onStatus?.call('Planning the practice paper...');
+
+    final systemPrompt = ExamPrompts.practiceSetterSystemPrompt(subject, spec);
+    final userPrompt = ExamPrompts.practiceSetterUserPrompt(
+      subject: subject,
+      spec: spec,
+      topics: cleanTopics,
+      targetMarks: targetMarks,
+      difficulty: difficulty,
+      year: year,
+    );
+    final messages = <AiMessage>[
+      AiMessage('system', systemPrompt),
+      AiMessage('user', userPrompt),
+    ];
+
+    final allowed = cleanTopics.map((e) => e.toLowerCase()).toSet();
+    var lastErrors = const <String>[];
+    var lastRaw = '';
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (t != null && t.expired) break;
+      if (attempt == 0) {
+        t?.setStage(GenStage.writing, note: 'Writing questions on ${cleanTopics.join(', ')}');
+        onStatus?.call('Writing the practice paper...');
+      } else {
+        t?.countAttempt();
+        t?.setStage(GenStage.fixing, note: 'Repair pass $attempt of 2');
+        onStatus?.call('Fixing the practice paper (pass $attempt)...');
+        t?.noteRepair('Practice repair pass $attempt: ${lastErrors.take(3).join('; ')}');
+      }
+      t?.countRequest();
+      AiResult raw;
+      try {
+        raw = await _client.stream(
+          model: _settings.setterModel,
+          messages: attempt == 0
+              ? messages
+              : [
+                  ...messages,
+                  AiMessage('assistant', _clampForHistory(lastRaw)),
+                  AiMessage(
+                    'user',
+                    'Your previous answer failed these checks:\n- ${lastErrors.join('\n- ')}\n\n'
+                        'Return the COMPLETE corrected short practice paper as ONE JSON '
+                        'object in the same shape. Use ONLY these topics: '
+                        '${cleanTopics.join(', ')}. The marks must add up to exactly '
+                        '$targetMarks. JSON only.',
+                  ),
+                ],
+          temperature: attempt == 0 ? 0.75 : 0.2,
+          maxTokens: _sectionMaxTokens,
+          jsonMode: true,
+          timeout: _timeoutFor(t),
+          shouldStop: () => t?.expired ?? false,
+          onText: t?.pushText,
+          onReasoning: t?.pushReasoning,
+          onUsage: (prompt, completion) =>
+              t?.addUsage(prompt: prompt, completion: completion),
+          onRetry: (attempt, reason) => t?.noteRetry(reason),
+          webSearch: _settings.webSearchEnabled,
+          webSearchClient: webSearchClientFor(_settings.webSearchProvider.name),
+          onWebSearch: t?.noteWebSearch,
+        );
+      } on AiException catch (e) {
+        t?.noteRepair('Practice request failed: ${e.message}');
+        lastErrors = [e.message];
+        continue;
+      }
+      final text = raw.text.isNotEmpty ? raw.text : raw.reasoning;
+      lastRaw = text;
+      if (text.trim().isEmpty) {
+        lastErrors = ['The model returned no text.'];
+        continue;
+      }
+
+      final parsed = _parsePractice(raw);
+      if (parsed == null || parsed.isEmpty) {
+        lastErrors = ['The practice paper could not be read or had no on-topic questions.'];
+        continue;
+      }
+
+      // Keep only questions on the chosen topics, so the paper is always on-topic.
+      final onTopic = parsed.where((q) {
+        final topic = q.memo.topic.trim().toLowerCase();
+        return allowed.contains(topic);
+      }).toList();
+      if (onTopic.isEmpty) {
+        lastErrors = [
+          'No question used one of the chosen topics: ${cleanTopics.join(', ')}.',
+        ];
+        continue;
+      }
+
+      final stamp = DateTime.now();
+      final baseId = 'practice-ai-${stamp.microsecondsSinceEpoch}';
+      final renumbered = <QuestionItem>[];
+      for (var i = 0; i < onTopic.length; i++) {
+        final q = onTopic[i];
+        renumbered.add(QuestionItem(
+          id: '$baseId-q${i + 1}',
+          number: '1.${i + 1}',
+          prompt: q.prompt,
+          marks: q.marks,
+          type: q.type,
+          memo: q.memo,
+          options: q.options,
+          correctIndex: q.correctIndex,
+          table: q.table,
+          imageAsset: q.imageAsset,
+          timeGuideSeconds: q.timeGuideSeconds,
+          sourceMemoText: q.sourceMemoText,
+        ));
+      }
+      final total = renumbered.fold<int>(0, (sum, q) => sum + q.marks);
+      final topicLabel = cleanTopics.join(', ');
+      final paper = Paper(
+        id: baseId,
+        subjectId: subject.id,
+        paperNumber: spec.number,
+        title: '${subject.shortName} practice: $topicLabel',
+        year: year ?? stamp.year,
+        session: 'Practice',
+        difficulty: 'Practice',
+        durationMinutes: (total * 1.5).round().clamp(10, 180),
+        totalMarks: total,
+        sections: [
+          PaperSection(
+            id: '$baseId-section',
+            title: 'Practice: $topicLabel',
+            instructions: 'Short practice paper on the chosen topics only. Answer all questions.',
+            questions: renumbered,
+          ),
+        ],
+        status: 'draft',
+        notes: 'Short practice paper on: $topicLabel. Difficulty: $difficulty.',
+        createdAtMs: stamp.millisecondsSinceEpoch,
+      );
+      final result = PaperValidator.validatePractice(paper, spec, onlyTopics: cleanTopics);
+      if (!result.isValid) {
+        lastErrors = result.errors.take(14).toList();
+        continue;
+      }
+
+      t?.setStage(GenStage.checkingMarks, note: 'Totals, memo and format checks');
+      t?.addCheck(GenCheck(
+        name: 'Practice paper checks',
+        kind: 'structure',
+        passed: true,
+        detail: '${paper.computedMarks} marks, ${renumbered.length} questions on only: '
+            '${cleanTopics.join(', ')}',
+      ));
+      final finished = '${paper.computedMarks} marks in ${paper.sections.length} section';
+      t?.finish(
+        status: GenerationStatus.complete,
+        summary: 'Short practice paper written and checked: $finished on $topicLabel.',
+        paperId: paper.id,
+      );
+      t?.paperId = paper.id;
+      return SetterOutcome(
+        paper: paper.copyWith(
+          status: 'approved',
+          notes: 'Short practice paper on: $topicLabel. Difficulty: $difficulty.',
+        ),
+        complete: true,
+        note: 'Practice paper saved.',
+        finishedSections: [finished],
+      );
+    }
+
+    final message = 'The practice paper could not be finished: '
+        '${lastErrors.isEmpty ? 'the time budget ran out.' : lastErrors.take(2).join(' ')}';
+    t?.finish(
+      status: t.expired ? GenerationStatus.stopped : GenerationStatus.failed,
+      summary: 'No practice paper was saved.',
+      error: message,
+    );
+    throw AiException(message);
+  }
+
+  String _clampForHistory(String text) {
+    if (text.length <= 60000) return text;
+    return text.substring(0, 60000);
+  }
+
+  List<QuestionItem>? _parsePractice(AiResult raw) {
+    final text = raw.text.isNotEmpty ? raw.text : raw.reasoning;
+    if (text.trim().isEmpty) return null;
+    try {
+      final json = PaperValidator.extractJson(text);
+      final questions = <QuestionItem>[];
+      final rawQuestions = json['questions'];
+      if (rawQuestions is List) {
+        for (var i = 0; i < rawQuestions.length; i++) {
+          final q = rawQuestions[i];
+          if (q is Map) {
+            questions.add(QuestionItem.fromJson(q.cast<String, dynamic>(), index: i, prefix: 'pq'));
+          }
+        }
+      } else if (json['sections'] is List) {
+        for (final rawSection in (json['sections'] as List)) {
+          if (rawSection is! Map) continue;
+          final section = PaperSection.fromJson(rawSection.cast<String, dynamic>());
+          questions.addAll(section.questions);
+        }
+      }
+      return questions;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<PaperSection>> _generateSection({
     required SubjectSpec subject,
     required PaperSpec spec,
