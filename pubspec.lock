@@ -77,7 +77,7 @@ packages:
     dependency: transitive
     description:
       name: camera_avfoundation
-      sha256: "971f7b4938ae761797dd667c078af92f1b6a1bb7760774c0cbcf9c9d4a14bdf1"
+      sha256: "971f7b493ae761797dd667c078af92f1b6a1bb7760774c0cbcf9c9d4a14bdf1"
       url: "https://pub.dev"
     source: hosted
     version: "0.11.1"
@@ -101,7 +101,7 @@ packages:
     dependency: transitive
     description:
       name: characters
-      sha256: faf38497bda5ead2a8c7615f4f7939df04333478bf32e4173fcb06d428b5716b
+      sha256: faf38497bda5ead2a8c7614f4f7939df04333478bf32e4173fcb06d428b5716b
       url: "https://pub.dev"
     source: hosted
     version: "1.4.1"
@@ -133,7 +133,7 @@ packages:
     dependency: transitive
     description:
       name: code_assets
-      sha256: "1ef22a0be3af9370bd9481ac76db114db92bfe75d5ca2b2d7bc911764478a4d9"
+      sha256: "1e22a0be3af9370bd9481ac76db114db92bfe75d5ca2b2d7bc911764478a4d9"
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
@@ -184,7 +184,7 @@ packages:
       sha256: "97e193a476a8aae209594f9378dfffe4912ab9a4fe9616a8caacdcb788a8133f"
       url: "https://pub.dev"
     source: hosted
-    version: "1.1.8"
+    version: "1.0.0"
   fake_async:
     dependency: transitive
     description:
@@ -221,15 +221,16 @@ packages:
     dependency: transitive
     description:
       name: fixnum
-      sha256: b6dc7065e46c974bc7c5f143080a6764ec7a4be6da1285ececdc37be96de53be
+      sha256: b6dc7065e46c974bc5c5f143080a6764ec7a4be6da1285ececdc37be96de53be
       url: "https://pub.dev"
     source: hosted
     version: "1.1.1"
   flutter:
     dependency: "direct main"
-    description: flutter
-    source: sdk
-    version: "0.0.0"
+    description:
+      name: flutter
+      source: sdk
+      version: "0.0.0"
   flutter_launcher_icons:
     dependency: "direct dev"
     description:
@@ -248,9 +249,10 @@ packages:
     version: "6.0.0"
   flutter_localizations:
     dependency: transitive
-    description: flutter
-    source: sdk
-    version: "0.0.0"
+    description:
+      name: flutter_localizations
+      source: sdk
+      version: "0.0.0"
   flutter_native_splash:
     dependency: "direct dev"
     description:
@@ -277,14 +279,24 @@ packages:
     version: "3.5.0"
   flutter_test:
     dependency: "direct dev"
-    description: flutter
-    source: sdk
-    version: "0.0.0"
+    description:
+      name: flutter_test
+      source: sdk
+      version: "0.0.0"
   flutter_web_plugins:
     dependency: transitive
-    description: flutter
-    source: sdk
-    version: "0.0.0"
+    description:
+      name: flutter_web_plugins
+      source: sdk
+      version: "0.0.0"
+  glob:
+    dependency: transitive
+    description:
+      name: glob
+      sha256: "218aeb56050c714f62a3182775320dfa04602b55074873e24e31bbd39bda96fb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.0"
   google_mlkit_commons:
     dependency: transitive
     description:
@@ -305,7 +317,7 @@ packages:
     dependency: transitive
     description:
       name: hooks
-      sha256: eaac480a35ec0814146c2c48d96aaa829e0e44a7662c88ae84c9edf4bc35651f
+      sha256: "eaac480a35ec0814146c2c48d96aaa829e0e44a7662c88ae84c9edf4bc35651f"
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
@@ -433,7 +445,7 @@ packages:
     dependency: transitive
     description:
       name: matcher
-      sha256: "31bd099b47c10cd1aeb55146a2d46ce0277630ecef3f7dae54ad7873f36696cd"
+      sha256: "31bd099b47c10cd1aeb55146a2d2d67c0788f6e1f0f5d3f6f9a5d1a3f7c0a0"
       url: "https://pub.dev"
     source: hosted
     version: "0.12.20"
@@ -469,6 +481,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.0"
+  native_toolchain_c:
+    dependency: transitive
+    description:
+      name: native_toolchain_c
+      sha256: "6c049c1ca4854a8dc0f118042eefef3e3eac572ad9e5f4047e44cf3dcb9191f0"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.19.7"
   objective_c:
     dependency: transitive
     description:
@@ -569,7 +589,7 @@ packages:
     dependency: transitive
     description:
       name: platform
-      sha256: a36d119c13416516a7b5913fbe8af8531e11633d784c550b2125f76c758524ec
+      sha256: a36d119c13416516a7b5913fbe8af8531e11633d784c550b2125f76c758524ec"
       url: "https://pub.dev"
     source: hosted
     version: "3.2.0"
@@ -589,6 +609,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.5.4"
+  process:
+    dependency: transitive
+    description:
+      name: process
+      sha256: "4242ba3508d37e01808bdf71ad1d5bb93a8d671bf2e7450e6b1b353fb0808891"
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.0.6"
   pub_semver:
     dependency: transitive
     description:
@@ -609,7 +637,7 @@ packages:
     dependency: transitive
     description:
       name: record_use
-      sha256: "1cb8564af8d43b464294411db9217f5ec04891c6f22ee2c32d73ae05e88a6bd2"
+      sha256: "1cb8564af8d43b464294411db9217f5ec04891c6f22ee2c32d73ae05e88a6bd"
       url: "https://pub.dev"
     source: hosted
     version: "1.1.1"
@@ -639,9 +667,10 @@ packages:
     version: "7.2.0"
   sky_engine:
     dependency: transitive
-    description: flutter
-    source: sdk
-    version: "0.0.0"
+    description:
+      name: sky_engine
+      source: flutter
+      version: "0.0.0"
   source_span:
     dependency: transitive
     description:
@@ -674,6 +703,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.5.19"
+  sqflite_common_ffi:
+    dependency: "direct dev"
+    description:
+      name: sqflite_common_ffi
+      sha256: "6cab7807a0fc5b254ed294477bed122c726cb006ad80a5f726bc9dda6e4f7d9d"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.4.8"
   sqflite_darwin:
     dependency: transitive
     description:
@@ -690,6 +727,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.4+1"
+  sqlite3:
+    dependency: transitive
+    description:
+      name: sqlite3
+      sha256: "6739b101e64a0e7c882e64aae4bbba985a655a59cbb0fac7d67765e29ae35e24"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.9.4"
   stack_trace:
     dependency: transitive
     description:
@@ -718,7 +763,7 @@ packages:
     dependency: transitive
     description:
       name: stream_transform
-      sha256: a00e5f18bffc764f923e7dec1038527f7fe7a1791361a7117f0358193f13d53a
+      sha256: "a00e5f18bffc764f923e7dec1038527f7fe7a1791361a7117f0358193f13d53a"
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
@@ -806,7 +851,7 @@ packages:
     dependency: transitive
     description:
       name: url_launcher_macos
-      sha256: "5e835a3b869c2d70325349c81c5a45c28e20791265b67b2669da6b08c5cd5201"
+      sha256: "5e835a3b869c2d70325349c81c5a45c28e20791265b67b2669da6b08c5cd5209"
       url: "https://pub.dev"
     source: hosted
     version: "3.2.6"
@@ -814,7 +859,7 @@ packages:
     dependency: transitive
     description:
       name: url_launcher_platform_interface
-      sha256: "552f8a1e663569be95a8190206a38187b531910283c3e982193e4f2733f01029"
+      sha256: "552f8a1e663569be95a81906a38187b53191028363e982193e4f2733f01029"
       url: "https://pub.dev"
     source: hosted
     version: "2.3.2"
@@ -886,7 +931,7 @@ packages:
     dependency: transitive
     description:
       name: xml
-      sha256: e50aca797a31e0cc84de6fad87088c28adc6ea9f0cc41528c4218024e2253f59
+      sha256: e50aca797a31e0cc84de6fad87088c28adc6ea9f0cc41528c4218024e2253f59"
       url: "https://pub.dev"
     source: hosted
     version: "7.2.0"
@@ -894,7 +939,7 @@ packages:
     dependency: transitive
     description:
       name: yaml
-      sha256: f67cdd8e07d3c6329146aaef1ba043542b3134c12489f553ca9a7435d1068aea
+      sha256: f67cdd8e07d3c6329146aaef1ba043542b3134c12489f553ca9a7435d1068aea"
       url: "https://pub.dev"
     source: hosted
     version: "3.1.4"
