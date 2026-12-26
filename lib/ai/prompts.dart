@@ -251,6 +251,89 @@ Return ONE JSON object with this exact shape:
 $jsonRules''';
   }
 
+  // ---------------------------------------------------- practice setter role
+  static String practiceSetterSystemPrompt(SubjectSpec subject, PaperSpec spec) =>
+      _commonSystem(
+        'You are a South African Department of Basic Education (DBE) Grade 12 exam '
+            'setter and study coach for ${subject.name} (CAPS).',
+        subject,
+        spec,
+        'YOUR TASK FOR THIS CALL:\n'
+            'Write a SHORT Grade 12 ${subject.name} practice paper that uses ONLY the '
+            'chosen topics listed in the user message. Every question must belong to one '
+            'of those topics. Use only the allowed question types and formats for this paper, '
+            'include a complete memo with tick-list rubric for every question, and make the '
+            'question marks add up to the exact total asked. Return JSON only.',
+      );
+
+  static String practiceSetterUserPrompt({
+    required SubjectSpec subject,
+    required PaperSpec spec,
+    required List<String> topics,
+    required int targetMarks,
+    required String difficulty,
+    int? year,
+  }) {
+    final rules = CapsData.paperFormatRules(subject.id, spec.number);
+    final allowedTypes = (rules != null && rules.allowedTypes.isNotEmpty)
+        ? rules.allowedTypes.map(questionTypeLabel).join(', ')
+        : 'the CAPS question types used in this paper';
+    final bannedTypes = (rules == null || rules.bannedTypes.isEmpty)
+        ? 'none'
+        : rules.bannedTypes.map(questionTypeLabel).join(', ');
+    final bannedFormats = (rules == null || rules.bannedFormats.isEmpty)
+        ? 'none'
+        : rules.bannedFormats.join(', ');
+    return '''
+Create ONE short Grade 12 ${subject.name} practice paper for the ${spec.label} format
+(${spec.title}) for ${year ?? DateTime.now().year}.
+
+${capsBrief(subject, spec)}
+
+CHOSEN TOPICS (the ONLY topics allowed in this paper):
+${topics.map((t) => '- $t').join('\n')}
+
+REQUIREMENTS:
+1. Every question MUST use one of the chosen topics above. Put that topic in memo.topic,
+   copied exactly as written above. Do not use any other topic.
+2. The question marks must add up to exactly $targetMarks marks. This is a short paper.
+3. Difficulty: $difficulty.
+4. Allowed question types for this paper: $allowedTypes.
+5. Banned question types: $bannedTypes. Banned formats: $bannedFormats. Never use them.
+6. Use authentic South African contexts, names, places and rand values where suitable.
+7. Give every question a complete memo answer and a tick-list rubric whose ticks add up
+   to the question marks. Multiple-choice questions need 4 options and a zero-based
+   correctIndex.
+8. Number the questions 1.1, 1.2, 1.3, ... and keep them inside the chosen topics only.
+9. Spread the cognitive levels and give each question a cognitiveLevel from:
+   ${skillLevels.join(', ')}.
+
+Return ONE JSON object with this exact shape:
+{
+  "title": "string",
+  "instructions": "string, short instructions for the learner",
+  "questions": [
+    {
+      "number": "1.1",
+      "prompt": "string",
+      "marks": 2,
+      "type": "short | structured | mcq | essay | data",
+      "options": ["..."],
+      "correctIndex": 0,
+      "table": [["Header", "Header"], ["value", "value"]],
+      "timeGuideSeconds": 120,
+      "memo": {
+        "answer": "model answer",
+        "rubric": ["1 mark: ..."],
+        "cognitiveLevel": "Knowledge | Comprehension | Application | Analysis | Evaluation",
+        "topic": "one chosen topic, copied exactly"
+      }
+    }
+  ]
+}
+$jsonRules''';
+  }
+
   // ---------------------------------------------------------- reviewer role
   static String reviewerSystemPrompt(SubjectSpec subject, PaperSpec spec) => _commonSystem(
         'You are a senior South African Grade 12 subject reviewer for ${subject.name} (CAPS). '
