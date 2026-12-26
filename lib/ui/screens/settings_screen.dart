@@ -170,6 +170,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   'Extra time is for concessions. It is added to timed exams only.',
                   style: TextStyle(fontSize: 10.5, color: AppColors.textSecondary),
                 ),
+                const Divider(height: 22),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Daily goal: ${settings.dailyGoal} '
+                              'activit${settings.dailyGoal == 1 ? 'y' : 'ies'}',
+                              style: const TextStyle(fontSize: 12)),
+                          const SizedBox(height: 2),
+                          const Text(
+                            'Counts finished exams, topic drills and revision checks each day.',
+                            style: TextStyle(
+                                fontSize: 10.5, color: AppColors.textSecondary, height: 1.3),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      width: 112,
+                      child: Slider(
+                        value: settings.dailyGoal.toDouble().clamp(1, 10),
+                        min: 1,
+                        max: 10,
+                        divisions: 9,
+                        label: '${settings.dailyGoal}',
+                        onChanged: (v) =>
+                            controller.update((s) => s.dailyGoal = v.round()),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
