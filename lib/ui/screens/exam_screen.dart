@@ -760,6 +760,13 @@ class _ExamScreenState extends ConsumerState<ExamScreen> with WidgetsBindingObse
                   child: Pill('~${(q.timeGuideSeconds! / 60).ceil()} min',
                       color: AppColors.textSecondary),
                 ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Pill(
+                  q.memo.topic.trim().isEmpty ? 'General' : q.memo.topic,
+                  color: AppColors.consumer,
+                ),
+              ),
               const Spacer(),
               IconButton(
                 visualDensity: VisualDensity.compact,
