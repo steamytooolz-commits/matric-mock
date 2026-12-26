@@ -5,13 +5,15 @@ import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../data/caps_data.dart';
 import '../../data/models.dart';
+import '../../data/settings.dart';
 import '../../state/providers.dart';
 import '../helpers.dart';
 import '../widgets/common.dart';
-import 'flashcards_screen.dart';
 import 'results_screen.dart';
+import 'revision_screen.dart';
 import 'subject_detail_screen.dart';
 import 'subjects_screen.dart';
+import 'weak_areas_screen.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key, required this.onSelectTab});
@@ -92,7 +94,7 @@ class DashboardScreen extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: StatTile(
-                        value: '${data.stats.streakDays}',
+                        value: '${data.streakDays}',
                         label: 'day streak',
                         icon: Icons.local_fire_department,
                         color: AppColors.tourism,
@@ -128,6 +130,8 @@ class DashboardScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 12),
+              _dailyGoalCard(data, settings),
               const SizedBox(height: 20),
               SectionHeader(
                 'Readiness',
@@ -196,33 +200,45 @@ class DashboardScreen extends ConsumerWidget {
                   Expanded(
                     child: _quickAction(
                       context,
+                      icon: Icons.insights_outlined,
+                      label: 'Weak areas',
+                      color: AppColors.warning,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const WeakAreasScreen()),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _quickAction(
+                      context,
+                      icon: Icons.style_outlined,
+                      label: data.dueRevisionCount > 0
+                          ? 'Revision (${data.dueRevisionCount})'
+                          : 'Revision',
+                      color: AppColors.consumer,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const RevisionScreen()),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _quickAction(
+                      context,
                       icon: Icons.fitness_center,
                       label: 'Topic drill',
                       color: AppColors.mathsLit,
                       onTap: () => onSelectTab(2),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _quickAction(
-                      context,
-                      icon: Icons.style_outlined,
-                      label: 'Flashcards',
-                      color: AppColors.consumer,
-                      onTap: () => _pickSubject(context, (subject) {
-                        Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => FlashcardsScreen(subjectId: subject.id),
-                        ));
-                      }),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: _quickAction(
                       context,
                       icon: Icons.auto_awesome,
                       label: 'New paper',
-                      color: AppColors.tourism,
+                      color: AppColors.english,
                       onTap: () => _pickSubject(context, (subject) {
                         Navigator.of(context).push(MaterialPageRoute(
                           builder: (_) => SubjectDetailScreen(subjectId: subject.id),
@@ -327,6 +343,64 @@ class DashboardScreen extends ConsumerWidget {
     final values = data.readiness.where((r) => r.average != null).map((r) => r.average!).toList();
     if (values.isEmpty) return 0;
     return values.reduce((a, b) => a + b) / values.length;
+  }
+
+  Widget _dailyGoalCard(DashboardData data, AppSettings settings) {
+    final goal = settings.dailyGoal;
+    final today = data.todayActivities;
+    final done = today >= goal;
+    final progress = goal <= 0 ? 0.0 : (today / goal).clamp(0.0, 1.0);
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.local_fire_department, size: 18, color: AppColors.tourism),
+                    const SizedBox(width: 5),
+                    Text('${data.streakDays} day streak',
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  done
+                      ? 'Daily goal reached today. Well done.'
+                      : 'Daily goal: $today of $goal activities today',
+                  style: const TextStyle(
+                      fontSize: 11.5, color: AppColors.textSecondary, height: 1.35),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Exams, drills and revision checks all count. Set the goal in Settings.',
+                  style: TextStyle(fontSize: 10, color: AppColors.textSecondary, height: 1.3),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          ProgressRing(
+            value: progress,
+            size: 58,
+            strokeWidth: 6,
+            color: done ? AppColors.success : AppColors.tourism,
+            center: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text('$today/$goal',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                const Text('today',
+                    style: TextStyle(fontSize: 7.5, color: AppColors.textSecondary)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _divider() => Container(width: 1, height: 34, color: AppColors.stroke);
