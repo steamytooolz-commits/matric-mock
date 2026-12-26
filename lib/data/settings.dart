@@ -177,6 +177,7 @@ class AppSettings {
     this.aiBudgetMinutes = kAiBudgetDefaultMinutes,
     this.webSearchEnabled = false,
     this.webSearchProvider = WebSearchProvider.duckduckgo,
+    this.dailyGoal = 3,
     ProctorSettings? proctoring,
   }) : proctoring = proctoring ?? ProctorSettings();
 
@@ -198,6 +199,7 @@ class AppSettings {
   int aiBudgetMinutes;
   bool webSearchEnabled;
   WebSearchProvider webSearchProvider;
+  int dailyGoal;
   ProctorSettings proctoring;
 
   bool get aiReady =>
@@ -227,6 +229,7 @@ class AppSettings {
         aiBudgetMinutes: aiBudgetMinutes,
         webSearchEnabled: webSearchEnabled,
         webSearchProvider: webSearchProvider,
+        dailyGoal: dailyGoal,
         proctoring: proctoring.copy(),
       );
 
@@ -250,6 +253,7 @@ class AppSettings {
         'aiBudgetVersion': _aiBudgetVersion,
         'webSearchEnabled': webSearchEnabled,
         'webSearchProvider': webSearchProviderName(webSearchProvider),
+        'dailyGoal': dailyGoal,
         'proctoring': proctoring.toJson(),
       };
 
@@ -284,6 +288,9 @@ class AppSettings {
         aiBudgetMinutes: budgetMinutes,
         webSearchEnabled: map['webSearchEnabled'] == true,
         webSearchProvider: webSearchProviderFrom(map['webSearchProvider']?.toString()),
+        dailyGoal: map['dailyGoal'] is num
+            ? (map['dailyGoal'] as num).round().clamp(1, 12)
+            : 3,
         proctoring: map['proctoring'] is Map
             ? ProctorSettings.fromJson((map['proctoring'] as Map).cast<String, dynamic>())
             : null,
