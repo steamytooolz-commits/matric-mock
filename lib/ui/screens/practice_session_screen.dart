@@ -8,6 +8,8 @@ import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../data/caps_data.dart';
 import '../../data/models.dart';
+import '../../services/revision_bank.dart';
+import '../../services/topic_scoring.dart';
 import '../../state/providers.dart';
 import '../widgets/common.dart';
 
@@ -104,6 +106,7 @@ class _PracticeSessionScreenState extends ConsumerState<PracticeSessionScreen> {
       paperId: 'practice',
       subjectId: widget.subjectId,
       paperTitle: _topic == null ? 'Topic drill' : 'Topic drill: $_topic',
+      paperNumber: 0,
       mode: ExamMode.practice,
       startedAtMs: _started.millisecondsSinceEpoch,
       durationMinutes: 0,
@@ -114,10 +117,37 @@ class _PracticeSessionScreenState extends ConsumerState<PracticeSessionScreen> {
       score: awarded,
       timeUsedSeconds: now.difference(_started).inSeconds,
     );
-    await ref.read(databaseProvider).saveAttempt(attempt);
+    final db = ref.read(databaseProvider);
+    await db.saveAttempt(attempt);
+    final topicResults = TopicScoring.resultsForQuestions(
+      attemptId: attempt.id,
+      subjectId: widget.subjectId,
+      questions: _questions,
+      answers: answers,
+      createdAtMs: now.millisecondsSinceEpoch,
+    );
+    await db.saveTopicResults(attempt.id, topicResults);
+    await RevisionBank.syncAfterMarking(
+      db: db,
+      attemptId: attempt.id,
+      subjectId: widget.subjectId,
+      questions: _questions,
+      answers: answers,
+    );
+    await db.logActivity(
+      kind: 'practice',
+      subjectId: widget.subjectId,
+      attemptId: attempt.id,
+      timestampMs: now.millisecondsSinceEpoch,
+    );
     ref.invalidate(dashboardProvider);
     ref.invalidate(allAttemptsProvider);
     ref.invalidate(submittedAttemptsProvider);
+    ref.invalidate(progressDashboardProvider);
+    ref.invalidate(topicResultsProvider);
+    ref.invalidate(weakAreasProvider);
+    ref.invalidate(revisionBankProvider);
+    ref.invalidate(dueRevisionCardsProvider);
   }
 
   void _check() {
