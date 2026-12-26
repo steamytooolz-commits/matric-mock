@@ -476,3 +476,82 @@ class ErrorBanner extends StatelessWidget {
     );
   }
 }
+
+/// Small trend line across attempts. Values are percentages (0-100).
+class TrendLine extends StatelessWidget {
+  const TrendLine({
+    super.key,
+    required this.values,
+    this.color = AppColors.info,
+    this.width = 76,
+    this.height = 26,
+  });
+
+  final List<double> values;
+  final Color color;
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    if (values.isEmpty) {
+      return SizedBox(
+        width: width,
+        height: height,
+        child: Center(
+          child: Container(width: 18, height: 2, color: AppColors.stroke),
+        ),
+      );
+    }
+    return CustomPaint(
+      size: Size(width, height),
+      painter: _TrendPainter(values, color),
+    );
+  }
+}
+
+class _TrendPainter extends CustomPainter {
+  _TrendPainter(this.values, this.color);
+
+  final List<double> values;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.isEmpty || size.width <= 0 || size.height <= 0) return;
+    const pad = 4.0;
+    double x(int i) => values.length == 1
+        ? size.width / 2
+        : pad + (size.width - pad * 2) * (i / (values.length - 1));
+    double y(double value) =>
+        size.height - pad - ((value.clamp(0.0, 100.0)) / 100.0) * (size.height - pad * 2);
+
+    // Faint 50% guide line.
+    final guide = Paint()
+      ..color = AppColors.stroke.withValues(alpha: 0.7)
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(0, y(50)), Offset(size.width, y(50)), guide);
+
+    final line = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    if (values.length > 1) {
+      final path = Path()..moveTo(x(0), y(values[0]));
+      for (var i = 1; i < values.length; i++) {
+        path.lineTo(x(i), y(values[i]));
+      }
+      canvas.drawPath(path, line);
+    }
+    final dot = Paint()..color = color;
+    for (var i = 0; i < values.length; i++) {
+      canvas.drawCircle(Offset(x(i), y(values[i])), values.length > 8 ? 1.6 : 2.2, dot);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TrendPainter old) =>
+      old.color != color || old.values.join(',') != values.join(',');
+}
