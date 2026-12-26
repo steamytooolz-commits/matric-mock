@@ -7,6 +7,8 @@ import '../../core/utils.dart';
 import '../../data/caps_data.dart';
 import '../../data/models.dart';
 import '../../services/gamification.dart';
+import '../../services/revision_bank.dart';
+import '../../services/topic_scoring.dart';
 import '../../state/exam_controller.dart';
 import '../../state/providers.dart';
 import '../helpers.dart';
@@ -97,6 +99,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
       attempt.score = total;
       attempt.aiMarked = true;
       await db.saveAttempt(attempt);
+      await _syncCoach(paper, attempt);
       await db.saveLog(tracker.toLog());
       ref.invalidate(attemptProvider(widget.attemptId));
       ref.invalidate(dashboardProvider);
@@ -267,8 +270,37 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     }
     attempt.score = total;
     await ref.read(databaseProvider).saveAttempt(attempt);
+    await _syncCoach(paper, attempt);
     ref.invalidate(attemptProvider(widget.attemptId));
     ref.invalidate(dashboardProvider);
+    ref.invalidate(submittedAttemptsProvider);
+    ref.invalidate(allAttemptsProvider);
+  }
+
+  /// Re-scores the topic table and keeps the revision bank in step after any
+  /// marking change (AI mark or manual adjustment).
+  Future<void> _syncCoach(Paper paper, ExamAttempt attempt) async {
+    final db = ref.read(databaseProvider);
+    final results = TopicScoring.resultsForQuestions(
+      attemptId: attempt.id,
+      subjectId: paper.subjectId,
+      questions: paper.allQuestions,
+      answers: attempt.answers,
+      createdAtMs: attempt.submittedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+    );
+    await db.saveTopicResults(attempt.id, results);
+    await RevisionBank.syncAfterMarking(
+      db: db,
+      attemptId: attempt.id,
+      subjectId: paper.subjectId,
+      questions: paper.allQuestions,
+      answers: attempt.answers,
+    );
+    ref.invalidate(topicResultsProvider);
+    ref.invalidate(weakAreasProvider);
+    ref.invalidate(revisionBankProvider);
+    ref.invalidate(dueRevisionCardsProvider);
+    ref.invalidate(progressDashboardProvider);
   }
 
   Future<void> _export(String kind, Paper paper, ExamAttempt attempt) async {
@@ -846,11 +878,22 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
             ),
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                '${(awarded ?? 0).toStringAsFixed((awarded ?? 0) % 1 == 0 ? 0 : 1)} / ${q.marks}'
-                '${answer?.aiMarked == true ? '  - AI marked' : ''}'
-                '${answer?.manuallyMarked == true ? '  - manual' : ''}',
-                style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '${(awarded ?? 0).toStringAsFixed((awarded ?? 0) % 1 == 0 ? 0 : 1)} / ${q.marks}'
+                    '${answer?.aiMarked == true ? '  - AI marked' : ''}'
+                    '${answer?.manuallyMarked == true ? '  - manual' : ''}',
+                    style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary),
+                  ),
+                  Pill(
+                    TopicScoring.topicOf(q),
+                    color: AppColors.consumer,
+                  ),
+                ],
               ),
             ),
             children: [
