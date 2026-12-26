@@ -637,6 +637,7 @@ class ExamAttempt {
     required this.paperId,
     required this.subjectId,
     required this.paperTitle,
+    this.paperNumber = 0,
     required this.mode,
     required this.startedAtMs,
     required this.durationMinutes,
@@ -659,6 +660,7 @@ class ExamAttempt {
   final String paperId;
   final String subjectId;
   final String paperTitle;
+  final int paperNumber;
   final ExamMode mode;
   final int startedAtMs;
   final int durationMinutes;
@@ -697,6 +699,7 @@ class ExamAttempt {
         'paperId': paperId,
         'subjectId': subjectId,
         'paperTitle': paperTitle,
+        'paperNumber': paperNumber,
         'mode': mode == ExamMode.exam ? 'exam' : 'practice',
         'startedAtMs': startedAtMs,
         'durationMinutes': durationMinutes,
@@ -721,6 +724,7 @@ class ExamAttempt {
       paperId: (map['paperId'] ?? '').toString(),
       subjectId: (map['subjectId'] ?? '').toString(),
       paperTitle: (map['paperTitle'] ?? '').toString(),
+      paperNumber: _asInt(map['paperNumber'], 0),
       mode: (map['mode'] == 'practice') ? ExamMode.practice : ExamMode.exam,
       startedAtMs: _asInt(map['startedAtMs'], 0),
       durationMinutes: _asInt(map['durationMinutes'], 0),
