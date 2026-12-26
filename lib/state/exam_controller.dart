@@ -10,6 +10,8 @@ import '../services/exam_timer.dart';
 import '../services/integrity_engine.dart';
 import '../services/native_security.dart';
 import '../services/presence_monitor.dart';
+import '../services/revision_bank.dart';
+import '../services/topic_scoring.dart';
 import 'providers.dart';
 
 enum ExamPhase { loading, active, submitted }
@@ -129,6 +131,7 @@ class ExamController extends Notifier<ExamState?> {
       paperId: paper.id,
       subjectId: paper.subjectId,
       paperTitle: paper.title,
+      paperNumber: paper.paperNumber,
       mode: mode,
       startedAtMs: now,
       durationMinutes: paper.durationMinutes,
@@ -555,7 +558,37 @@ class ExamController extends Notifier<ExamState?> {
     try {
       final db = ref.read(databaseProvider);
       await db.saveAttempt(s.attempt);
+      final topicResults = TopicScoring.resultsForQuestions(
+        attemptId: s.attempt.id,
+        subjectId: s.attempt.subjectId,
+        questions: s.paper.allQuestions,
+        answers: s.attempt.answers,
+        createdAtMs: s.attempt.submittedAtMs,
+      );
+      await db.saveTopicResults(s.attempt.id, topicResults);
+      await RevisionBank.syncAfterMarking(
+        db: db,
+        attemptId: s.attempt.id,
+        subjectId: s.attempt.subjectId,
+        questions: s.paper.allQuestions,
+        answers: s.attempt.answers,
+      );
+      await db.logActivity(
+        kind: s.attempt.mode == ExamMode.exam ? 'exam' : 'practice',
+        subjectId: s.attempt.subjectId,
+        attemptId: s.attempt.id,
+        timestampMs: s.attempt.submittedAtMs,
+      );
     } catch (_) {}
+
+    ref.invalidate(dashboardProvider);
+    ref.invalidate(allAttemptsProvider);
+    ref.invalidate(submittedAttemptsProvider);
+    ref.invalidate(progressDashboardProvider);
+    ref.invalidate(topicResultsProvider);
+    ref.invalidate(weakAreasProvider);
+    ref.invalidate(revisionBankProvider);
+    ref.invalidate(dueRevisionCardsProvider);
 
     await _stopProctoring();
 
