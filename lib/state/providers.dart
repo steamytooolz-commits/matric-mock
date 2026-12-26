@@ -8,11 +8,15 @@ import '../ai/proctor.dart';
 import '../ai/reviewer.dart';
 import '../ai/thinking.dart';
 import '../data/caps_data.dart';
+import '../data/coach_models.dart';
 import '../data/database.dart';
 import '../data/models.dart';
 import '../data/settings.dart';
 import '../services/gamification.dart';
 import '../services/pdf_service.dart';
+import '../services/progress_analytics.dart';
+import '../services/study_streak.dart';
+import '../services/topic_scoring.dart';
 
 /// Overridden in main() with settings loaded from SQLite before the first frame.
 final preloadedSettingsProvider = Provider<AppSettings>((ref) => AppSettings());
@@ -143,6 +147,9 @@ class DashboardData {
     required this.activeAttempt,
     required this.daysToNovember,
     required this.paperCount,
+    this.todayActivities = 0,
+    this.streakDays = 0,
+    this.dueRevisionCount = 0,
   });
 
   final LearnerStats stats;
@@ -151,6 +158,9 @@ class DashboardData {
   final ExamAttempt? activeAttempt;
   final int daysToNovember;
   final int paperCount;
+  final int todayActivities;
+  final int streakDays;
+  final int dueRevisionCount;
 }
 
 final dashboardProvider = FutureProvider<DashboardData>((ref) async {
@@ -181,6 +191,15 @@ final dashboardProvider = FutureProvider<DashboardData>((ref) async {
 
   final active = await db.activeExamAttempt();
 
+  final activityMs = await db.activityTimestamps();
+  final attemptMs = submitted
+      .map((a) => a.submittedAtMs ?? a.startedAtMs)
+      .where((t) => t > 0)
+      .toList();
+  final streakDays = StudyStreak.currentStreak([...activityMs, ...attemptMs]);
+  final todayActivities = StudyStreak.countOn(activityMs, DateTime.now());
+  final dueRevisionCount = (await db.dueRevisionCards()).length;
+
   return DashboardData(
     stats: stats,
     readiness: readiness,
@@ -188,6 +207,9 @@ final dashboardProvider = FutureProvider<DashboardData>((ref) async {
     activeAttempt: active,
     daysToNovember: DateTime.now().month == 11 ? 0 : _daysToNovember(),
     paperCount: paperCount,
+    todayActivities: todayActivities,
+    streakDays: streakDays,
+    dueRevisionCount: dueRevisionCount,
   );
 });
 
@@ -212,4 +234,59 @@ final proctorEventsProvider = FutureProvider.family<List<ProctorEvent>, String>(
 final paperLibraryProvider = FutureProvider.family<List<Paper>, String>((ref, subjectId) async {
   final db = ref.watch(databaseProvider);
   return db.papers(subjectId: subjectId);
+});
+
+// ---------------------------------------------------------------- study coach
+final topicResultsProvider = FutureProvider<List<TopicResult>>((ref) async {
+  return ref.watch(databaseProvider).topicResults();
+});
+
+/// Weakest topics first. Older attempts that were marked before the coach
+/// existed are scored once from their paper so no history is lost.
+final weakAreasProvider = FutureProvider<List<TopicPerformance>>((ref) async {
+  final db = ref.watch(databaseProvider);
+  final existing = await db.topicResults();
+  final covered = existing.map((r) => r.attemptId).toSet();
+  final attempts = await db.submittedAttempts(limit: 500);
+  final papers = <String, Paper?>{};
+  for (final attempt in attempts) {
+    if (covered.contains(attempt.id)) continue;
+    if (attempt.paperId == 'practice') continue;
+    final paper = papers.containsKey(attempt.paperId)
+        ? papers[attempt.paperId]
+        : await db.paper(attempt.paperId);
+    papers[attempt.paperId] = paper;
+    if (paper == null) continue;
+    final results = TopicScoring.resultsForQuestions(
+      attemptId: attempt.id,
+      subjectId: attempt.subjectId,
+      questions: paper.allQuestions,
+      answers: attempt.answers,
+      createdAtMs: attempt.submittedAtMs ?? attempt.startedAtMs,
+    );
+    if (results.isEmpty) continue;
+    await db.saveTopicResults(attempt.id, results);
+    existing.addAll(results);
+  }
+  return TopicScoring.aggregate(existing);
+});
+
+final revisionBankProvider = FutureProvider<List<RevisionCard>>((ref) async {
+  return ref.watch(databaseProvider).revisionCards();
+});
+
+final dueRevisionCardsProvider = FutureProvider<List<RevisionCard>>((ref) async {
+  return ref.watch(databaseProvider).dueRevisionCards();
+});
+
+final progressDashboardProvider = FutureProvider<ProgressDashboard>((ref) async {
+  final db = ref.watch(databaseProvider);
+  final attempts = await db.submittedAttempts(limit: 500);
+  final papers = <String, Paper>{};
+  for (final attempt in attempts) {
+    if (attempt.paperId == 'practice' || papers.containsKey(attempt.paperId)) continue;
+    final paper = await db.paper(attempt.paperId);
+    if (paper != null) papers[attempt.paperId] = paper;
+  }
+  return ProgressAnalytics.build(attempts: attempts, papersById: papers);
 });
