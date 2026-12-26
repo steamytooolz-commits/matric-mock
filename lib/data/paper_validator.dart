@@ -89,7 +89,11 @@ class PaperValidator {
     return decoded.cast<String, dynamic>();
   }
 
-  static ValidationResult validate(Paper paper, PaperSpec spec) {
+  static ValidationResult validate(
+    Paper paper,
+    PaperSpec spec, {
+    bool requireFullTotal = true,
+  }) {
     final issues = <ValidationIssue>[];
 
     if (paper.sections.isEmpty) {
@@ -184,7 +188,7 @@ class PaperValidator {
     }
 
     final computed = paper.sections.fold<int>(0, (sum, s) => sum + s.marks);
-    if (computed != spec.totalMarks) {
+    if (requireFullTotal && computed != spec.totalMarks) {
       issues.add(ValidationIssue(
         'Marks total $computed but ${spec.label} must total ${spec.totalMarks}.',
         field: 'totalMarks',
@@ -210,6 +214,45 @@ class PaperValidator {
     }
 
     return ValidationResult(issues, computed);
+  }
+
+  /// Topic errors for a practice paper that must use only the chosen topics.
+  static List<String> topicErrors(Paper paper, Iterable<String> topics) {
+    final allowed = topics
+        .map((t) => t.trim().toLowerCase())
+        .where((t) => t.isNotEmpty)
+        .toSet();
+    if (allowed.isEmpty) return const [];
+    final errors = <String>[];
+    for (final q in paper.allQuestions) {
+      final topic = q.memo.topic.trim().toLowerCase();
+      if (!allowed.contains(topic)) {
+        errors.add(
+          'Question ${q.number} uses topic "${q.memo.topic}", which is not one of the chosen topics.'
+          ' Use only: ${topics.join(', ')}.',
+        );
+      }
+    }
+    return errors;
+  }
+
+  /// Checks a short practice paper with the same rules as a normal paper. The
+  /// mark total must match the questions, not the full official paper total.
+  static ValidationResult validatePractice(
+    Paper paper,
+    PaperSpec spec, {
+    Iterable<String>? onlyTopics,
+  }) {
+    final base = validate(paper, spec, requireFullTotal: false);
+    final extra = onlyTopics == null ? const <String>[] : topicErrors(paper, onlyTopics);
+    if (extra.isEmpty) return base;
+    return ValidationResult(
+      [
+        ...base.issues,
+        ...extra.map((e) => ValidationIssue(e, field: 'topic')),
+      ],
+      base.computedMarks,
+    );
   }
 
   /// Builds a Paper from a validated JSON map, forcing the official subject,
